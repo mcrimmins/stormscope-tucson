@@ -8,6 +8,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
+.pipeline .pp-box{animation:ppIn .5s ease-out both}
+.pipeline .pp-d1{animation-delay:.25s}.pipeline .pp-d2{animation-delay:.5s}.pipeline .pp-d3{animation-delay:.75s}
+.pipeline .pp-flow{stroke-dasharray:6 6;animation:ppFlow 1.2s linear infinite}
+@keyframes ppIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes ppFlow{to{stroke-dashoffset:-24}}
+@media (prefers-reduced-motion:reduce){.pipeline .pp-box,.pipeline .pp-flow{animation:none}}
+svg.pipeline{width:100%;height:auto;display:block;font-family:Inter,system-ui,sans-serif}
+
 body{margin:0;background:#0E1317}
 a{color:#7DBCEB}a:hover{color:#B5DAF5}
 </style>
@@ -48,10 +56,73 @@ a{color:#7DBCEB}a:hover{color:#B5DAF5}
 <section style="display: flex; flex-direction: column; gap: 16px">
 <h2 style="margin: 0; font-size: 26px">How it works</h2>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px">
-<div style="background: #161D23; border-top: 3px solid #5FA9E6; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 6px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #9DB0BF">1 · Observe</span><span style="font-weight: 600">Latest observations</span><span style="color: #B9C6D0; font-size: 15px">GOES-19 satellite imagery (8 infrared and water-vapor channels), MRMS radar mosaic and GLM lightning, every 10 minutes.</span></div>
+<div style="background: #161D23; border-top: 3px solid #5FA9E6; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 6px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #9DB0BF">1 · Observe</span><span style="font-weight: 600">Latest observations</span><span style="color: #B9C6D0; font-size: 15px">GOES satellite imagery (8 infrared and water-vapor channels), MRMS radar mosaic and GLM lightning, every 10 minutes.</span></div>
 <div style="background: #161D23; border-top: 3px solid #5FA9E6; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 6px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #9DB0BF">2 · Forecast</span><span style="font-weight: 600">NVIDIA StormScope</span><span style="color: #B9C6D0; font-size: 15px">A generative AI model predicts the next satellite and radar images in 10-minute steps on a 3 km grid, out to 3 hours.</span></div>
 <div style="background: #161D23; border-top: 3px solid #5FA9E6; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 6px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #9DB0BF">3 · Ensemble</span><span style="font-weight: 600">6 possible outcomes</span><span style="color: #B9C6D0; font-size: 15px">Each run makes 6 different, equally plausible forecasts. Where they agree, confidence is higher.</span></div>
-<div style="background: #161D23; border-top: 3px solid #F2A65A; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 6px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #9DB0BF">4 · Probabilities</span><span style="font-weight: 600">Maps you can use</span><span style="color: #B9C6D0; font-size: 15px">We turn the 16 forecasts into chances of storms, heavy cores and lightning within about 10 km, by hour and by location.</span></div>
+<div style="background: #161D23; border-top: 3px solid #F2A65A; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 6px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #9DB0BF">4 · Probabilities</span><span style="font-weight: 600">Maps you can use</span><span style="color: #B9C6D0; font-size: 15px">We turn the 6 forecasts into chances of storms, heavy cores and lightning within about 10 km, by hour and by location.</span></div>
+</div>
+<div style="background: #161D23; border: 1px solid #25303A; border-radius: 10px; padding: 16px; overflow-x: auto">
+<span style="font-weight: 600">One forecast step, in more detail</span>
+<div style="min-width: 680px"><svg class="pipeline" viewBox="0 0 960 360" role="img" aria-label="How StormScope makes a forecast: observations go in, the satellite model predicts the next satellite image, the radar model predicts radar and lightning from it, and the step repeats every 10 minutes; six runs with different random noise give six possible futures that become probabilities.">
+  <defs>
+    <marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9DB0BF"/></marker>
+    <marker id="po" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#F2A65A"/></marker>
+  </defs>
+  <!-- 1 inputs -->
+  <g class="pp-box pp-d0">
+    <rect x="8" y="40" width="200" height="200" rx="12" fill="#161D23" stroke="#33414D"/>
+    <text x="24" y="66" fill="#9DB0BF" font-size="12" font-weight="600" letter-spacing=".08em">1 · OBSERVATIONS IN</text>
+    <rect x="24" y="80" width="168" height="40" rx="6" fill="#1E2830"/><text x="36" y="98" fill="#E6EDF2" font-size="13" font-weight="600">GOES satellite</text><text x="36" y="113" fill="#9DB0BF" font-size="11">8 IR &amp; water-vapor channels</text>
+    <rect x="24" y="128" width="168" height="40" rx="6" fill="#1E2830"/><text x="36" y="146" fill="#E6EDF2" font-size="13" font-weight="600">MRMS radar</text><text x="36" y="161" fill="#9DB0BF" font-size="11">composite reflectivity</text>
+    <rect x="24" y="176" width="168" height="40" rx="6" fill="#1E2830"/><text x="36" y="194" fill="#E6EDF2" font-size="13" font-weight="600">GLM lightning</text><text x="36" y="209" fill="#9DB0BF" font-size="11">flash density</text>
+    <text x="24" y="232" fill="#7F909D" font-size="10.5">the last few frames, up to the start</text>
+  </g>
+  <!-- 2 satellite model -->
+  <g class="pp-box pp-d1">
+    <rect x="258" y="40" width="200" height="200" rx="12" fill="#14283A" stroke="#4F9BD6"/>
+    <text x="274" y="66" fill="#7DBCEB" font-size="12" font-weight="600" letter-spacing=".08em">2 · SATELLITE MODEL</text>
+    <text x="274" y="96" fill="#E6EDF2" font-size="14" font-weight="600">Predicts the next</text>
+    <text x="274" y="114" fill="#E6EDF2" font-size="14" font-weight="600">satellite image</text>
+    <text x="274" y="138" fill="#B9C6D0" font-size="11.5">A diffusion transformer that</text>
+    <text x="274" y="153" fill="#B9C6D0" font-size="11.5">learned how cloud tops grow,</text>
+    <text x="274" y="168" fill="#B9C6D0" font-size="11.5">move and decay from years of</text>
+    <text x="274" y="183" fill="#B9C6D0" font-size="11.5">GOES imagery (2018–2023)</text>
+    <text x="274" y="222" fill="#7DBCEB" font-size="12" font-family="JetBrains Mono, monospace">+10 min</text>
+  </g>
+  <!-- 3 radar model -->
+  <g class="pp-box pp-d2">
+    <rect x="508" y="40" width="200" height="200" rx="12" fill="#14283A" stroke="#4F9BD6"/>
+    <text x="524" y="66" fill="#7DBCEB" font-size="12" font-weight="600" letter-spacing=".08em">3 · RADAR MODEL</text>
+    <text x="524" y="96" fill="#E6EDF2" font-size="14" font-weight="600">Turns it into radar</text>
+    <text x="524" y="114" fill="#E6EDF2" font-size="14" font-weight="600">and lightning</text>
+    <text x="524" y="138" fill="#B9C6D0" font-size="11.5">Uses the predicted satellite</text>
+    <text x="524" y="153" fill="#B9C6D0" font-size="11.5">image plus the latest radar</text>
+    <text x="524" y="168" fill="#B9C6D0" font-size="11.5">and lightning to predict</text>
+    <text x="524" y="183" fill="#B9C6D0" font-size="11.5">where rain and storms will be</text>
+    <text x="524" y="222" fill="#7DBCEB" font-size="12" font-family="JetBrains Mono, monospace">3 km grid</text>
+  </g>
+  <!-- 4 forecast -->
+  <g class="pp-box pp-d3">
+    <rect x="758" y="40" width="194" height="200" rx="12" fill="#2A2114" stroke="#F2A65A"/>
+    <text x="774" y="66" fill="#F2A65A" font-size="12" font-weight="600" letter-spacing=".08em">4 · FORECAST</text>
+    <text x="774" y="96" fill="#E6EDF2" font-size="14" font-weight="600">6 possible futures</text>
+    <text x="774" y="120" fill="#E6EDF2" font-size="13">→ storm, rain and</text>
+    <text x="774" y="137" fill="#E6EDF2" font-size="13">lightning chances</text>
+    <g fill="#F2A65A"><circle cx="784" cy="168" r="6" fill-opacity=".9"/><circle cx="802" cy="168" r="6" fill-opacity=".75"/><circle cx="820" cy="168" r="6" fill-opacity=".6"/><circle cx="838" cy="168" r="6" fill-opacity=".45"/><circle cx="856" cy="168" r="6" fill-opacity=".3"/><circle cx="874" cy="168" r="6" fill-opacity=".2"/></g>
+    <text x="774" y="198" fill="#B9C6D0" font-size="11.5">same start, different</text>
+    <text x="774" y="213" fill="#B9C6D0" font-size="11.5">random noise each run</text>
+  </g>
+  <!-- arrows -->
+  <path class="pp-flow" d="M210 140H254" stroke="#9DB0BF" stroke-width="2.5" fill="none" marker-end="url(#pa)"/>
+  <path class="pp-flow" d="M460 140H504" stroke="#9DB0BF" stroke-width="2.5" fill="none" marker-end="url(#pa)"/>
+  <path class="pp-flow" d="M710 140H754" stroke="#9DB0BF" stroke-width="2.5" fill="none" marker-end="url(#pa)"/>
+  <path class="pp-flow pp-loop" d="M608 242V290H358V246" stroke="#F2A65A" stroke-width="2.5" fill="none" marker-end="url(#po)"/>
+  <text x="483" y="312" text-anchor="middle" fill="#F2A65A" font-size="13" font-weight="600">Feed the prediction back in and repeat: 18 steps × 10 min = 3 hours</text>
+  <text x="483" y="334" text-anchor="middle" fill="#9DB0BF" font-size="12">No weather-model data is used: everything is learned from satellite, radar and lightning observations.</text>
+  <text x="8" y="24" fill="#9DB0BF" font-size="12">One forecast step</text>
+</svg>
+</div>
+<p style="margin: 8px 0 0; color: #9DB0BF; font-size: 15px">In the <a href="index.html">viewer</a>, <b>What the model saw</b> plays the hour of observations before each forecast, the <b>Satellite (infrared)</b> product shows StormScope's forecast cloud tops next to what GOES observed, the gallery shows every input channel, and a dashed outline marks the full area the model looks at.</p>
 </div>
 <p style="margin: 0; color: #9DB0BF; font-size: 15px">Runs cover a 670 × 650 km box from the Mogollon Rim into northern Sonora, centered on the NWS Tucson forecast area. Each 6-member, 3-hour run takes about 11 minutes on one NVIDIA RTX 3090 at the University of Arizona.</p>
 </section>

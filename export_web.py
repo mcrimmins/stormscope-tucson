@@ -5,6 +5,9 @@ For every case folder under an experiment (default: outputs/hindcast_final_p250_
   - regrids each 10-min step to a regular lat/lon grid over REGION
   - writes transparent PNG overlays: storm / rain / strong-core / lightning
     probabilities, one ensemble member, and observed MRMS reflectivity
+  - writes the forecast satellite image (clean IR) and, if export_inputs.py has run,
+    the observed inputs: the hour before the start, every ABI channel at the start,
+    and observed IR during the forecast
   - writes web/data/<case>.json with point timelines and verification scores
   - writes web/data/cases.json (index built from cases.yaml)
 
@@ -108,6 +111,116 @@ def save_png(arr, path, colors, bounds):
     plt.imsave(path, rgba, origin="lower")
 
 
+# GOES clean-IR (band 13) enhancement: warm ground gray, cold cloud tops white then colored
+IR_STOPS = [(320, "#1A1F24"), (290, "#5B636B"), (260, "#B9C0C6"), (240, "#F4F6F8"),
+            (230, "#8FD3FF"), (220, "#2E7BBE"), (210, "#02FD02"), (200, "#FDF802"),
+            (190, "#FD0000"), (180, "#F800FD")]
+IR_LEGEND = [c for _, c in IR_STOPS]
+
+
+def ir_rgba(arr):
+    """Brightness temperature (K) -> RGBA using IR_STOPS (transparent where missing)."""
+    from matplotlib.colors import to_rgb
+    ks = np.array([k for k, _ in IR_STOPS][::-1], float)
+    cs = np.array([to_rgb(c) for _, c in IR_STOPS][::-1])
+    a = np.clip(np.nan_to_num(arr, nan=ks[-1]), ks[0], ks[-1])
+    rgba = np.zeros(arr.shape + (4,), np.float32)
+    for ch in range(3):
+        rgba[..., ch] = np.interp(a, ks, cs[:, ch])
+    rgba[..., 3] = np.where(np.isfinite(arr), 0.88, 0)
+    return rgba
+
+
+def save_ir_png(arr, path):
+    if np.isfinite(arr).any() and np.nanmedian(arr) < 100:   # not Kelvin: stretch to look like IR
+        lo, hi = np.nanpercentile(arr, [2, 98])
+        arr = 320 - (arr - lo) / max(hi - lo, 1e-6) * 130
+    plt.imsave(path, ir_rgba(arr), origin="lower")
+
+
+def save_gray_png(arr, path, invert):
+    lo, hi = (np.nanpercentile(arr, [2, 98]) if np.isfinite(arr).any() else (0, 1))
+    g = np.clip((arr - lo) / max(hi - lo, 1e-6), 0, 1)
+    g = 1 - g if invert else g
+    rgba = np.dstack([g, g, g, np.where(np.isfinite(arr), 1.0, 0)]).astype(np.float32)
+    plt.imsave(path, np.nan_to_num(rgba), origin="lower")
+
+
+def save_radar_glm_png(refc, glm, path, glm_thresh):
+    """Observed radar with lightning (GLM) marked as bright yellow points on top."""
+    cmap = ListedColormap(REFL_COLORS)
+    norm = BoundaryNorm(REFL_BOUNDS, cmap.N)
+    rgba = cmap(norm(np.ma.masked_invalid(refc)))
+    rgba[np.isnan(refc) | (refc < REFL_BOUNDS[0]), 3] = 0
+    rgba[rgba[..., 3] > 0, 3] = 0.85
+    if np.isfinite(glm).any():
+        lit = maximum_filter(np.nan_to_num(glm, nan=-1e9) > glm_thresh, size=3)
+        rgba[lit] = (1.0, 0.95, 0.35, 1.0)
+    plt.imsave(path, rgba, origin="lower")
+
+
+# ABI band descriptions for the "what goes in" gallery
+ABI_LABELS = {
+    1: "Blue visible", 2: "Red visible", 3: "Vegetation (near-IR)", 4: "Cirrus",
+    5: "Snow/ice", 6: "Cloud particle size", 7: "Shortwave IR", 8: "Upper-level water vapor",
+    9: "Mid-level water vapor", 10: "Lower-level water vapor", 11: "Cloud-top phase",
+    12: "Ozone", 13: "Clean longwave IR", 14: "Longwave IR", 15: "Dirty longwave IR",
+    16: "CO2 longwave IR",
+}
+
+
+def abi_band(name):
+    digits = "".join(ch for ch in name if ch.isdigit())
+    return int(digits) if digits else None
+
+
+def export_inputs(name, ds, leads, t0, regrid, img, products):
+    """Observed inputs (hour before start, start-time channels, observed IR) if export_inputs.py ran."""
+    p = Path("outputs/inputs") / name / "inputs.zarr"
+    if not p.exists():
+        return None
+    inp = xr.open_zarr(p).load()
+    if inp.lat.shape != ds.lat.shape:
+        print(f"    inputs grid mismatch for {name}; skipped")
+        return None
+    valid = ds.valid_mask.values.astype(bool)
+    rg = lambda f: regrid(np.where(valid, f, np.nan))
+    hist = [int(v) for v in inp.hist.values]
+    sat, radar = [], []
+    for k, m in enumerate(hist):
+        fn = f"in_sat_{k:02d}.png"
+        save_ir_png(rg(inp.ir_hist.values[k]), img / fn); sat.append(f"data/img/{name}/{fn}")
+        fn = f"in_radar_{k:02d}.png"
+        save_radar_glm_png(rg(inp.refc_hist.values[k]), rg(inp.glm_hist.values[k]), img / fn, GLM_THRESH)
+        radar.append(f"data/img/{name}/{fn}")
+    products["obs_sat"] = []
+    for s, L in enumerate(leads):
+        f = inp.ir_obs.values[s]
+        if np.isfinite(f).any():
+            fn = f"obs_sat_{L:03d}.png"
+            save_ir_png(rg(f), img / fn); products["obs_sat"].append(f"data/img/{name}/{fn}")
+        else:
+            products["obs_sat"].append(products["obs_sat"][-1] if products["obs_sat"] else None)
+    channels = []
+    for c, ch in enumerate([str(v) for v in inp.chan.values]):
+        b = abi_band(ch)
+        fn = f"chan_{ch}.png"
+        save_gray_png(rg(inp.chans0.values[c]), img / fn, invert=(b is None or b >= 7))
+        channels.append({"id": ch, "band": b, "label": ABI_LABELS.get(b, ch),
+                         "src": f"data/img/{name}/{fn}"})
+    glm_hits = float(np.nanmean(inp.glm_hist.values > GLM_THRESH)) if np.isfinite(inp.glm_hist.values).any() else 0
+    print(f"    inputs: {len(hist)} frames before start, {len(channels)} channels; "
+          f"observed GLM above threshold at {100*glm_hits:.2f}% of points")
+    return {
+        "leads": hist,
+        "valid_mst": [mst_label(t0 + np.timedelta64(m, "m")) for m in hist],
+        "sat": sat, "radar": radar, "channels": channels,
+        "satellite": inp.attrs.get("satellite", ""),
+        "model_history_min": json.loads(inp.attrs.get("model_history_min", "[]")),
+        "context": json.loads(inp.attrs.get("context_ring", "[]")),
+    }
+
+
 def nbhd_prob(members, thresh):
     hits = members >= thresh
     return np.stack([maximum_filter(h, size=NBHD) for h in hits]).mean(axis=0)
@@ -140,7 +253,8 @@ def export_case(case_dir: Path, meta: dict, out: Path):
     city_ix = {c: (int(np.abs(lats - la).argmin()), int(np.abs(lons - lo).argmin()))
                for c, (la, lo) in cities.items()}
     points = {c: {"storm": [], "rain": [], "lightning": [], "obs_storm": []} for c in cities}
-    products = {k: [] for k in ["storm", "new", "rain", "strong", "lightning", "member", "obs"]}
+    products = {k: [] for k in ["storm", "new", "rain", "strong", "lightning", "member", "obs", "sat"]}
+    ir_fc = ds.abi13c.values.astype(np.float32) if "abi13c" in ds else None
     glm_frac = []
     storm_grids = []
 
@@ -169,6 +283,10 @@ def export_case(case_dir: Path, meta: dict, out: Path):
             fn = f"{k}_{L:03d}.png"
             save_png(g, img / fn, REFL_COLORS, REFL_BOUNDS)
             products[k].append(f"data/img/{name}/{fn}")
+        if ir_fc is not None:
+            fn = f"sat_{L:03d}.png"
+            save_ir_png(regrid(np.where(valid, ir_fc[0, s], np.nan)), img / fn)
+            products["sat"].append(f"data/img/{name}/{fn}")
         obs_n = regrid(np.where(valid, maximum_filter(np.nan_to_num(obs[s]) >= 35, size=NBHD), np.nan))
         for c, (i, j) in city_ix.items():
             v = obs_n[i, j]
@@ -195,6 +313,9 @@ def export_case(case_dir: Path, meta: dict, out: Path):
             "bias35": series(35, "freq_bias"), "bias20": series(20, "freq_bias"),
         },
     }
+    data["inputs"] = export_inputs(name, ds, leads, t0, regrid, img, products)
+    if not products["sat"]:
+        del products["sat"]
     # NWS warnings/advisories + local storm reports (IEM archive) and verification
     try:
         import nws_events

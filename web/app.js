@@ -6,7 +6,15 @@ const PRODUCTS = [
   { id: 'strong', label: 'Strong storm cores', sub: '≥45 dBZ · first hour only', legend: 'prob', maxLead: 60 },
   { id: 'lightning', label: 'Lightning chance', sub: 'Experimental · not yet verified', legend: 'prob' },
   { id: 'member', label: 'One possible outcome', sub: 'Ensemble member 1 reflectivity', legend: 'refl' },
+  { id: 'sat', label: 'Satellite (infrared)', sub: "Forecast cloud tops · the model's first step", legend: 'ir' },
 ];
+// GOES clean-IR colors, warm ground -> cold cloud tops (matches export_web.IR_STOPS)
+const IR_COLORS = ['#1A1F24', '#5B636B', '#B9C0C6', '#F4F6F8', '#8FD3FF', '#2E7BBE', '#02FD02', '#FDF802', '#FD0000', '#F800FD'];
+const legendHTML = (kind) => kind === 'prob'
+  ? `<span>10%</span><span class="bar">${PROB_COLORS.map(c => `<i style="background:${c}"></i>`).join('')}</span><span>90%+</span>`
+  : kind === 'ir'
+  ? `<span>Warm ground</span><span class="bar">${IR_COLORS.map(c => `<i style="background:${c}"></i>`).join('')}</span><span>Cold cloud tops</span>`
+  : `<span>15</span><span class="bar">${REFL_COLORS.map(c => `<i style="background:${c}"></i>`).join('')}</span><span>75 dBZ</span>`;
 const PROB_COLORS = ['#17344D', '#1F5784', '#2E7BBE', '#5FA9E6', '#A9D6F7', '#F2A65A'];
 const REFL_COLORS = ['#04E9E7', '#019FF4', '#0300F4', '#02FD02', '#01C501', '#008E00', '#FDF802', '#E5BC00', '#FD9500', '#FD0000', '#D40000', '#BC0000', '#F800FD', '#9854C6'];
 // Confidence by lead time, from the 12-event hindcast verification (FSS vs persistence)
@@ -20,7 +28,7 @@ const conf = (L, p) => (p && p.maxLead && L > p.maxLead)
   : CONF.find(c => L <= c.max);
 const MINOR = new Set(['Marana', 'Oro Valley', 'Vail', 'Benson', 'Sells']);
 
-const S = { cases: [], data: null, live: false, product: 'storm', lead: 0, city: 'Tucson', playing: false, timer: null, compare: true, fitted: false, liveRun: null, nws: null, showWWA: true, showLSR: true, days: {}, day: null, name: null, pendingLead: null };
+const S = { cases: [], data: null, live: false, product: 'storm', lead: 0, city: 'Tucson', playing: false, timer: null, compare: true, fitted: false, liveRun: null, nws: null, showWWA: true, showLSR: true, days: {}, day: null, name: null, pendingLead: null, pre: null, showCtx: true };
 const $ = (id) => document.getElementById(id);
 const getJSON = async (u) => { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(u); return r.json(); };
 
@@ -42,8 +50,12 @@ const baseStyle = {
 function makeMap(el) {
   const m = new maplibregl.Map({ container: el, style: baseStyle, center: [-111.0, 32.4], zoom: 5.6, attributionControl: { compact: true }, dragRotate: false });
   m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+  // ready once the style is in (map 'load' waits for every basemap tile, which can be slow)
+  const done = () => { if (m._ok) return; m._ok = true; (m._q || []).splice(0).forEach(f => f()); };
+  m.once('style.load', done); m.once('load', done);
   return m;
 }
+const whenReady = (m, fn) => m._ok ? fn() : (m._q = m._q || []).push(fn);
 const mapL = makeMap('mapL');
 const mapR = makeMap('mapR');
 let syncing = false;
@@ -77,11 +89,45 @@ function drawCities() {
 
 const preload = (urls) => (urls || []).forEach(u => { const i = new Image(); i.src = u; });
 const leadText = (min) => `+${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
-const obsUrl = (i) => S.live ? S.data.obs_init : S.data.products.obs[i];
+const obsUrl = (i) => S.live ? S.data.obs_init
+  : (S.product === 'sat' && S.data.products.obs_sat && S.data.products.obs_sat[i]) ? S.data.products.obs_sat[i]
+  : S.data.products.obs[i];
+// Timeline = the hour of observations before the start (if exported) + the forecast leads
+const inputs = () => (S.data && !S.live && S.data.inputs) || null;
+const nIn = () => inputs() ? inputs().leads.length : 0;
+const tlIndex = () => S.pre != null ? S.pre : nIn() + S.lead;
+const tlMax = () => nIn() + S.data.leads.length - 1;
+function setTl(k) { const n = nIn(); if (k < n) { S.pre = k; } else { S.pre = null; S.lead = k - n; } }
+function setSlider() { const sl = $('leadSlider'); sl.max = tlMax(); sl.value = tlIndex(); }
+
+function renderPre() {
+  const d = S.data, inp = inputs(), L = inp.leads[S.pre];
+  $('productTitle').textContent = 'Before the forecast · what the model sees';
+  $('validLabel').textContent = L === 0 ? `Observed ${inp.valid_mst[S.pre]} MST · the forecast starts here` : `Observed ${inp.valid_mst[S.pre]} MST · ${-L} min before the forecast starts`;
+  $('leadLabel').textContent = `${L === 0 ? 'Start' : L + ' min'} · ${inp.valid_mst[S.pre]}`;
+  $('confBadge').textContent = 'Observed input';
+  $('confBadge').className = 'badge input';
+  $('leftTag').textContent = 'Input · GOES satellite infrared';
+  $('rightTag').textContent = 'Input · MRMS radar + GLM lightning (yellow)';
+  $('legend').innerHTML = legendHTML('ir');
+  const go = () => {
+    setOverlay(mapL, inp.sat[S.pre], d.bounds, 0.9); ctxLayer(mapL);
+    nwsLayers(mapL, true); nwsFilter(mapL);
+    if (S.compare && mapR._ok) { setOverlay(mapR, inp.radar[S.pre], d.bounds); ctxLayer(mapR); nwsLayers(mapR, false); nwsFilter(mapR); }
+  };
+  whenReady(mapL, go);
+  if (S.compare && !mapR._ok) whenReady(mapR, go);
+  document.querySelectorAll('.prod').forEach(b => b.classList.toggle('on', b.dataset.id === S.product));
+  drawPoint(); drawTiming(); drawEventStrip();
+  const q = new URLSearchParams({ case: S.name, product: S.product, lead: L });
+  history.replaceState(null, '', `${location.pathname}?${q}`);
+}
 
 function render() {
   const d = S.data; if (!d) return;
   if (!S.city || !d.points[S.city]) S.city = Object.keys(d.points)[0];
+  if (S.pre != null && inputs()) return renderPre();
+  S.pre = null;
   const p = PRODUCTS.find(x => x.id === S.product);
   const L = d.leads[S.lead], c = conf(L, p);
   $('productTitle').textContent = `${p.label} · ${p.sub}`;
@@ -90,17 +136,16 @@ function render() {
   $('confBadge').textContent = c.label;
   $('confBadge').className = 'badge ' + c.key;
   $('leftTag').textContent = `Forecast · ${p.label}`;
-  $('rightTag').textContent = S.live ? 'Observed radar at start time' : 'Observed radar (MRMS)';
-  $('legend').innerHTML = p.legend === 'prob'
-    ? `<span>10%</span><span class="bar">${PROB_COLORS.map(c => `<i style="background:${c}"></i>`).join('')}</span><span>90%+</span>`
-    : `<span>15</span><span class="bar">${REFL_COLORS.map(c => `<i style="background:${c}"></i>`).join('')}</span><span>75 dBZ</span>`;
+  $('rightTag').textContent = S.live ? 'Observed radar at start time'
+    : (S.product === 'sat' && d.products.obs_sat) ? 'Observed satellite (GOES infrared)' : 'Observed radar (MRMS)';
+  $('legend').innerHTML = legendHTML(p.legend);
   const go = () => {
-    setOverlay(mapL, d.products[S.product][S.lead], d.bounds, c.opacity);
+    setOverlay(mapL, d.products[S.product][S.lead], d.bounds, S.product === 'sat' ? 0.9 : c.opacity); ctxLayer(mapL);
     nwsLayers(mapL, true); nwsFilter(mapL);
-    if (S.compare && mapR.loaded()) { setOverlay(mapR, obsUrl(S.lead), d.bounds); nwsLayers(mapR, false); nwsFilter(mapR); }
+    if (S.compare && mapR._ok) { setOverlay(mapR, obsUrl(S.lead), d.bounds); ctxLayer(mapR); nwsLayers(mapR, false); nwsFilter(mapR); }
   };
-  mapL.loaded() ? go() : mapL.once('load', go);
-  if (S.compare && !mapR.loaded()) mapR.once('load', go);
+  whenReady(mapL, go);
+  if (S.compare && !mapR._ok) whenReady(mapR, go);
   document.querySelectorAll('.prod').forEach(b => b.classList.toggle('on', b.dataset.id === S.product));
   document.querySelectorAll('.city').forEach(b => b.classList.toggle('on', b.dataset.city === S.city));
   drawPoint(); drawTiming(); drawEventStrip();
@@ -109,16 +154,36 @@ function render() {
 }
 
 
+const EMPTY = { type: 'FeatureCollection', features: [] };
+// ---------- the area the model sees (REGION + padding) ----------
+function ctxLayer(map) {
+  const ring = inputs() && inputs().context;
+  const data = ring && ring.length ? { type: 'Feature', geometry: { type: 'LineString', coordinates: ring }, properties: {} } : EMPTY;
+  if (map.getSource('ctx')) map.getSource('ctx').setData(data);
+  else {
+    map.addSource('ctx', { type: 'geojson', data });
+    map.addLayer({ id: 'ctx', type: 'line', source: 'ctx', paint: { 'line-color': '#F2A65A', 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': 0.9 } });
+  }
+  map.setLayoutProperty('ctx', 'visibility', S.showCtx ? 'visible' : 'none');
+}
+function fitContext(on) {
+  const ring = inputs() && inputs().context, b = S.data.bounds;
+  if (on && ring && ring.length) {
+    const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+    mapL.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: 20, duration: 800 });
+  } else mapL.fitBounds([b[3], b[1]], { padding: 10, duration: 800 });
+}
+
 // ---------- NWS warnings & storm reports ----------
 const initEpoch = () => Date.parse(S.data.init_utc + 'Z') / 1000;
 const validEpoch = (i = S.lead) => initEpoch() + 60 * S.data.leads[i];
+const curEpoch = () => S.pre != null && inputs() ? initEpoch() + 60 * inputs().leads[S.pre] : validEpoch();
 function mstTime(epoch) {
   const d = new Date((epoch - 7 * 3600) * 1000);
   let h = d.getUTCHours(); const m = String(d.getUTCMinutes()).padStart(2, '0');
   const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12;
   return `${h}:${m} ${ap}`;
 }
-const EMPTY = { type: 'FeatureCollection', features: [] };
 let popupsBound = false;
 function nwsLayers(map, interactive) {
   const wwa = S.nws ? S.nws.warnings : EMPTY, lsr = S.nws ? S.nws.lsrs : EMPTY;
@@ -151,7 +216,7 @@ function nwsLayers(map, interactive) {
 }
 function nwsFilter(map) {
   if (!map.getLayer('wwa-fill')) return;
-  const t = validEpoch();
+  const t = curEpoch();
   const wf = ['all', ['<=', ['get', 'iss'], t], ['>', ['get', 'exp'], t]];
   map.setFilter('wwa-fill', wf); map.setFilter('wwa-line', wf);
   map.setFilter('lsr', ['all', ['<=', ['get', 't'], t], ['>', ['get', 't'], t - 3 * 3600]]);
@@ -175,10 +240,11 @@ function drawEventStrip() {
   const f0 = initEpoch(), f1 = validEpoch(d.leads.length - 1);
   const win = S.nws && S.nws.window, runs = dayRuns();
   const rs = runs.map(r => { const a = Date.parse(r.init_utc + 'Z') / 1000; return { name: r.name, a, b: a + (f1 - f0), label: r.start_label }; });
-  let t0 = Math.min(f0, ...(win ? [win.day_start] : []), ...rs.map(r => r.a));
+  let t0 = Math.min(inputs() ? f0 - 3600 : f0, ...(win ? [win.day_start] : []), ...rs.map(r => r.a));
   let t1 = Math.max(f1, ...(win ? [win.day_end] : []), ...rs.map(r => r.b));
   const X0 = 64, X1 = W - 14, x = t => X0 + (t - t0) / (t1 - t0) * (X1 - X0);
   let g = `<rect x="${x(f0)}" y="0" width="${x(f1) - x(f0)}" height="58" fill="#5FA9E6" fill-opacity=".09" stroke="#5FA9E6" stroke-opacity=".35"/>`;
+  if (inputs()) g += `<rect x="${x(f0 - 3600)}" y="0" width="${x(f0) - x(f0 - 3600)}" height="58" fill="#9DB0BF" fill-opacity=".08" stroke="#9DB0BF" stroke-opacity=".35" stroke-dasharray="3 3"><title>The hour of observations before the start (click to see what the model sees)</title></rect>`;
   g += `<text x="0" y="14" fill="#9DB0BF" font-size="10">Warnings</text><text x="0" y="34" fill="#9DB0BF" font-size="10">Reports</text><text x="0" y="53" fill="#9DB0BF" font-size="10">Runs</text>`;
   g += `<line x1="${X0}" x2="${X1}" y1="10" y2="10" stroke="#25303A"/><line x1="${X0}" x2="${X1}" y1="30" y2="30" stroke="#25303A"/>`;
   for (let t = Math.ceil(t0 / 3600) * 3600; t <= t1; t += 3600) {
@@ -198,20 +264,24 @@ function drawEventStrip() {
     const on = r.name === S.name;
     g += `<rect data-run="${r.name}" x="${x(r.a)}" y="${44 + (k % 2) * 6}" width="${x(r.b) - x(r.a)}" height="5" rx="2" fill="${on ? '#F2A65A' : '#5FA9E6'}" fill-opacity="${on ? 1 : .55}" style="cursor:pointer"><title>Forecast started ${r.label} MST (click to open)</title></rect>`;
   });
-  g += `<line x1="${x(validEpoch())}" x2="${x(validEpoch())}" y1="0" y2="58" stroke="#F2A65A" stroke-width="2"/>`;
+  g += `<line x1="${x(curEpoch())}" x2="${x(curEpoch())}" y1="0" y2="58" stroke="#F2A65A" stroke-width="2"/>`;
   svg.innerHTML = g;
   svg.onclick = e => {
     const run = e.target.getAttribute && e.target.getAttribute('data-run');
     if (run && run !== S.name) return loadCase(run, true);
     const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * (W / r.width);
     const t = t0 + (px - X0) / (X1 - X0) * (t1 - t0);
+    if (inputs() && t >= f0 - 3600 - 300 && t < f0 - 300) {   // the observed hour before the start
+      const ls = inputs().leads; let bi = 0; ls.forEach((m, i) => { if (Math.abs(f0 + 60 * m - t) < Math.abs(f0 + 60 * ls[bi] - t)) bi = i; });
+      stop(); S.pre = bi; setSlider(); return render();
+    }
     if (t < f0 - 300 || t > f1 + 300) {      // outside this run: open the run that covers that time, if any
       const cover = rs.find(q => t >= q.a && t <= q.b);
       if (cover && cover.name !== S.name) loadCase(cover.name, false, t);
       return;
     }
     let best = 0; d.leads.forEach((L, i) => { if (Math.abs(validEpoch(i) - t) < Math.abs(validEpoch(best) - t)) best = i; });
-    stop(); S.lead = best; $('leadSlider').value = best; render();
+    stop(); S.pre = null; S.lead = best; setSlider(); render();
   };
 }
 function drawNwsVerify() {
@@ -231,6 +301,21 @@ function drawNwsVerify() {
       : `<tr class="dim"><td>${r.label} <span class="muted">(${r.wfo})</span></td><td class="mono">${mstTime(Date.parse(r.issued) / 1000)}</td><td colspan="3">${outside(r)}</td></tr>`).join('') + '</tbody>' : '';
   $('lsrTable').innerHTML = v.reports.length ? `<thead><tr><th>Storm report</th><th>Time (MST)</th><th>Place</th><th>Forecast chance<br><span>within 10 km, ±20 min</span></th></tr></thead><tbody>` +
     v.reports.map(r => `<tr class="${r.in_window ? '' : 'dim'}"><td>${r.typetext}</td><td class="mono">${mstTime(Date.parse(r.valid) / 1000)}</td><td>${r.city || ''}</td><td>${r.in_window ? `<span class="tag ${cls(r.p_near)}">${pct(r.p_near)}</span>` : outside(r)}</td></tr>`).join('') + '</tbody>' : '';
+}
+
+// ---------- what goes into the model ----------
+function drawGallery() {
+  const inp = inputs();
+  $('galleryCard').style.display = inp && inp.channels && inp.channels.length ? '' : 'none';
+  if (!inp) return;
+  const sat = { goes16: 'GOES-16', goes19: 'GOES-19' }[inp.satellite] || 'GOES';
+  const hist = (inp.model_history_min || []).filter(m => m < 0).map(m => `${-m} min`);
+  $('galleryNote').textContent = `Observations at the forecast start (${inp.valid_mst[inp.valid_mst.length - 1]} MST): ${inp.channels.length} ${sat} ABI channels, plus radar and lightning.` +
+    (hist.length ? ` The model also gets frames from ${hist.join(' and ')} before the start, so it can see what is growing and moving.` : '') +
+    ' Brighter = colder (higher cloud tops) for infrared and water-vapor channels.';
+  const tile = (src, title, sub) => `<figure class="tile"><img loading="lazy" src="${src}" alt="${title}: ${sub}"><figcaption><b>${title}</b><span>${sub}</span></figcaption></figure>`;
+  $('gallery').innerHTML = inp.channels.map(c => tile(c.src, c.band ? `Band ${c.band}` : c.id, c.label)).join('') +
+    tile(inp.radar[inp.radar.length - 1], 'Radar + lightning', 'MRMS reflectivity, GLM flashes in yellow');
 }
 
 // ---------- charts ----------
@@ -324,15 +409,15 @@ $('productList').innerHTML = PRODUCTS.map(p => `<button class="prod" data-id="${
 document.querySelectorAll('.prod').forEach(b => b.onclick = () => {
   S.product = b.dataset.id; preload(S.data.products[S.product]);
   const p = PRODUCTS.find(x => x.id === S.product);
-  if (p.maxLead && S.data.leads[S.lead] > p.maxLead) { S.lead = Math.max(0, S.data.leads.indexOf(p.maxLead)); $('leadSlider').value = S.lead; }
+  if (p.maxLead && S.data.leads[S.lead] > p.maxLead) { S.lead = Math.max(0, S.data.leads.indexOf(p.maxLead)); setSlider(); }
   render();
 });
-$('leadSlider').oninput = e => { stop(); S.lead = +e.target.value; render(); };
+$('leadSlider').oninput = e => { stop(); setTl(+e.target.value); render(); };
 function stop() { clearInterval(S.timer); S.playing = false; $('playBtn').textContent = '▶'; $('playBtn').setAttribute('aria-label', 'Play loop'); }
 $('playBtn').onclick = () => {
   if (S.playing) return stop();
   S.playing = true; $('playBtn').textContent = '❚❚'; $('playBtn').setAttribute('aria-label', 'Pause loop');
-  S.timer = setInterval(() => { S.lead = (S.lead + 1) % S.data.leads.length; $('leadSlider').value = S.lead; render(); }, 600);
+  S.timer = setInterval(() => { setTl((tlIndex() + 1) % (tlMax() + 1)); setSlider(); render(); }, 600);
 };
 $('compareToggle').onchange = e => {
   S.compare = e.target.checked;
@@ -356,6 +441,10 @@ $('caseSelect').onchange = e => {
   if (v === '__live') { S.day = null; return loadCase('__live'); }
   S.day = v; loadCase(S.days[v].runs[0].name);
 };
+$('ctxToggle').onchange = e => { S.showCtx = e.target.checked; fitContext(S.showCtx); render(); };
+$('howBtn').onclick = () => $('howDialog').showModal();
+$('howClose').onclick = () => $('howDialog').close();
+$('beforeBtn').onclick = () => { if (!inputs()) return; stop(); S.pre = 0; setSlider(); render(); $('mapL').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
 $('wwaToggle').onchange = e => { S.showWWA = e.target.checked; render(); };
 $('lsrToggle').onchange = e => { S.showLSR = e.target.checked; render(); };
 
@@ -375,11 +464,23 @@ async function loadCase(name, keepLead = false, atTime = null) {
   if (mapL.getSource('wwa')) nwsLayers(mapL, true);
   if (mapR.getSource('wwa')) nwsLayers(mapR, false);
   nwsLegend(); drawNwsVerify();
-  if (S.pendingLead != null) { const i = d.leads.indexOf(S.pendingLead); if (i >= 0) { S.lead = i; atTime = null; keepLead = true; } S.pendingLead = null; }
+  S.pre = null;
+  if (S.pendingLead != null) {
+    const i = d.leads.indexOf(S.pendingLead), k = inputs() ? inputs().leads.indexOf(S.pendingLead) : -1;
+    if (S.pendingLead <= 0 && k >= 0) { S.pre = k; atTime = null; keepLead = true; }
+    else if (i >= 0) { S.lead = i; atTime = null; keepLead = true; }
+    S.pendingLead = null;
+  }
   else if (atTime) { const t0 = Date.parse(d.init_utc + 'Z') / 1000; let best = 0; d.leads.forEach((L, i) => { if (Math.abs(t0 + 60 * L - atTime) < Math.abs(t0 + 60 * d.leads[best] - atTime)) best = i; }); S.lead = best; }
   else if (!keepLead) S.lead = Math.max(0, d.leads.indexOf(60));
   S.lead = Math.min(S.lead, d.leads.length - 1);
-  const sl = $('leadSlider'); sl.max = d.leads.length - 1; sl.value = S.lead;
+  setSlider();
+  const hasSat = !!(d.products && d.products.sat);
+  document.querySelectorAll('.prod[data-id="sat"]').forEach(b => b.style.display = hasSat ? '' : 'none');
+  if (S.product === 'sat' && !hasSat) S.product = 'storm';
+  $('ctxField').style.display = inputs() && inputs().context && inputs().context.length ? '' : 'none';
+  $('beforeBtn').style.display = inputs() ? '' : 'none';
+  drawGallery();
   $('modeTag').textContent = S.live ? 'Live · updated every 30 min' : 'Case-study mode · past event';
   $('caseHead').textContent = S.live ? 'This run' : 'This case';
   const c = S.cases.find(c => c.name === name);
@@ -392,7 +493,7 @@ async function loadCase(name, keepLead = false, atTime = null) {
   drawCities(); drawSkill(); render();
   if (!S.fitted) {
     const b = d.bounds, fit = () => mapL.fitBounds([b[3], b[1]], { padding: 10, duration: 0 });
-    mapL.loaded() ? fit() : mapL.once('load', fit);
+    whenReady(mapL, fit);
     S.fitted = true;
   }
 }

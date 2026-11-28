@@ -46,7 +46,9 @@
     </section>
     <section class="card">
       <h2 class="eyebrow">Compare</h2>
-      <label class="check"><input type="checkbox" id="compareToggle" checked> Show observed radar side by side</label>
+      <label class="check"><input type="checkbox" id="compareToggle" checked> Show observations side by side</label>
+      <label class="check" id="ctxField"><input type="checkbox" id="ctxToggle" checked> Show the area the model sees</label>
+      <p class="muted small" style="margin:6px 0 0">The dashed outline is the full area StormScope looks at (about 750 km beyond the forecast area) so it can see storms and moisture coming.</p>
     </section>
     <section class="card note">
       <h2 class="eyebrow" id="caseHead">This case</h2>
@@ -66,7 +68,7 @@
           <div class="title" id="productTitle"></div>
           <div class="mono muted" id="validLabel"></div>
         </div>
-        <div class="headright"><button class="btn" id="copyLink" type="button">Copy link to this view</button><span class="badge" id="confBadge"></span><div class="legend" id="legend"></div></div>
+        <div class="headright"><button class="btn" id="howBtn" type="button">How it works</button><button class="btn" id="beforeBtn" type="button">What the model saw</button><button class="btn" id="copyLink" type="button">Copy link to this view</button><span class="badge" id="confBadge"></span><div class="legend" id="legend"></div></div>
       </div>
       <div class="maps" id="maps">
         <div class="mapwrap"><div class="maptag" id="leftTag">Forecast</div><div id="mapL" class="map"></div></div>
@@ -74,10 +76,19 @@
       </div>
       <div class="timebar">
         <button class="btn icon" id="playBtn" aria-label="Play loop">▶</button>
-        <input type="range" id="leadSlider" min="0" max="0" value="0" aria-label="Forecast lead time">
+        <input type="range" id="leadSlider" min="0" max="0" value="0" aria-label="Time: observations before the start, then forecast lead time">
         <span class="mono" id="leadLabel"></span>
       </div>
       <div class="strip"><svg id="eventStrip" viewBox="0 0 640 76" role="img" aria-label="Timeline of NWS warnings and storm reports"></svg></div>
+    </section>
+
+    <section class="card" id="galleryCard">
+      <div class="row-between">
+        <h2 class="h2">What goes into the model</h2>
+        <span class="muted small">Observations only · no weather-model data</span>
+      </div>
+      <p id="galleryNote" class="small" style="margin:8px 0"></p>
+      <div id="gallery" class="gallery"></div>
     </section>
 
     <section class="card">
@@ -132,6 +143,69 @@
     </section>
   </aside>
 </div>
+
+<dialog id="howDialog" class="how" aria-labelledby="howTitle">
+  <div class="row-between"><h2 class="h2" id="howTitle">How StormScope makes a forecast</h2><button class="btn" id="howClose" type="button">Close</button></div>
+  <p class="small muted" style="margin:6px 0 12px">StormScope (NVIDIA Earth-2) learned storm behavior directly from years of satellite, radar and lightning observations. Use <b>What the model saw</b> to scrub through the hour of observations before a forecast, and the <b>Satellite (infrared)</b> product to watch its forecast cloud tops next to what the satellite actually saw.</p>
+<svg class="pipeline" viewBox="0 0 960 360" role="img" aria-label="How StormScope makes a forecast: observations go in, the satellite model predicts the next satellite image, the radar model predicts radar and lightning from it, and the step repeats every 10 minutes; six runs with different random noise give six possible futures that become probabilities.">
+  <defs>
+    <marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9DB0BF"/></marker>
+    <marker id="po" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#F2A65A"/></marker>
+  </defs>
+  <!-- 1 inputs -->
+  <g class="pp-box pp-d0">
+    <rect x="8" y="40" width="200" height="200" rx="12" fill="#161D23" stroke="#33414D"/>
+    <text x="24" y="66" fill="#9DB0BF" font-size="12" font-weight="600" letter-spacing=".08em">1 · OBSERVATIONS IN</text>
+    <rect x="24" y="80" width="168" height="40" rx="6" fill="#1E2830"/><text x="36" y="98" fill="#E6EDF2" font-size="13" font-weight="600">GOES satellite</text><text x="36" y="113" fill="#9DB0BF" font-size="11">8 IR &amp; water-vapor channels</text>
+    <rect x="24" y="128" width="168" height="40" rx="6" fill="#1E2830"/><text x="36" y="146" fill="#E6EDF2" font-size="13" font-weight="600">MRMS radar</text><text x="36" y="161" fill="#9DB0BF" font-size="11">composite reflectivity</text>
+    <rect x="24" y="176" width="168" height="40" rx="6" fill="#1E2830"/><text x="36" y="194" fill="#E6EDF2" font-size="13" font-weight="600">GLM lightning</text><text x="36" y="209" fill="#9DB0BF" font-size="11">flash density</text>
+    <text x="24" y="232" fill="#7F909D" font-size="10.5">the last few frames, up to the start</text>
+  </g>
+  <!-- 2 satellite model -->
+  <g class="pp-box pp-d1">
+    <rect x="258" y="40" width="200" height="200" rx="12" fill="#14283A" stroke="#4F9BD6"/>
+    <text x="274" y="66" fill="#7DBCEB" font-size="12" font-weight="600" letter-spacing=".08em">2 · SATELLITE MODEL</text>
+    <text x="274" y="96" fill="#E6EDF2" font-size="14" font-weight="600">Predicts the next</text>
+    <text x="274" y="114" fill="#E6EDF2" font-size="14" font-weight="600">satellite image</text>
+    <text x="274" y="138" fill="#B9C6D0" font-size="11.5">A diffusion transformer that</text>
+    <text x="274" y="153" fill="#B9C6D0" font-size="11.5">learned how cloud tops grow,</text>
+    <text x="274" y="168" fill="#B9C6D0" font-size="11.5">move and decay from years of</text>
+    <text x="274" y="183" fill="#B9C6D0" font-size="11.5">GOES imagery (2018–2023)</text>
+    <text x="274" y="222" fill="#7DBCEB" font-size="12" font-family="JetBrains Mono, monospace">+10 min</text>
+  </g>
+  <!-- 3 radar model -->
+  <g class="pp-box pp-d2">
+    <rect x="508" y="40" width="200" height="200" rx="12" fill="#14283A" stroke="#4F9BD6"/>
+    <text x="524" y="66" fill="#7DBCEB" font-size="12" font-weight="600" letter-spacing=".08em">3 · RADAR MODEL</text>
+    <text x="524" y="96" fill="#E6EDF2" font-size="14" font-weight="600">Turns it into radar</text>
+    <text x="524" y="114" fill="#E6EDF2" font-size="14" font-weight="600">and lightning</text>
+    <text x="524" y="138" fill="#B9C6D0" font-size="11.5">Uses the predicted satellite</text>
+    <text x="524" y="153" fill="#B9C6D0" font-size="11.5">image plus the latest radar</text>
+    <text x="524" y="168" fill="#B9C6D0" font-size="11.5">and lightning to predict</text>
+    <text x="524" y="183" fill="#B9C6D0" font-size="11.5">where rain and storms will be</text>
+    <text x="524" y="222" fill="#7DBCEB" font-size="12" font-family="JetBrains Mono, monospace">3 km grid</text>
+  </g>
+  <!-- 4 forecast -->
+  <g class="pp-box pp-d3">
+    <rect x="758" y="40" width="194" height="200" rx="12" fill="#2A2114" stroke="#F2A65A"/>
+    <text x="774" y="66" fill="#F2A65A" font-size="12" font-weight="600" letter-spacing=".08em">4 · FORECAST</text>
+    <text x="774" y="96" fill="#E6EDF2" font-size="14" font-weight="600">6 possible futures</text>
+    <text x="774" y="120" fill="#E6EDF2" font-size="13">→ storm, rain and</text>
+    <text x="774" y="137" fill="#E6EDF2" font-size="13">lightning chances</text>
+    <g fill="#F2A65A"><circle cx="784" cy="168" r="6" fill-opacity=".9"/><circle cx="802" cy="168" r="6" fill-opacity=".75"/><circle cx="820" cy="168" r="6" fill-opacity=".6"/><circle cx="838" cy="168" r="6" fill-opacity=".45"/><circle cx="856" cy="168" r="6" fill-opacity=".3"/><circle cx="874" cy="168" r="6" fill-opacity=".2"/></g>
+    <text x="774" y="198" fill="#B9C6D0" font-size="11.5">same start, different</text>
+    <text x="774" y="213" fill="#B9C6D0" font-size="11.5">random noise each run</text>
+  </g>
+  <!-- arrows -->
+  <path class="pp-flow" d="M210 140H254" stroke="#9DB0BF" stroke-width="2.5" fill="none" marker-end="url(#pa)"/>
+  <path class="pp-flow" d="M460 140H504" stroke="#9DB0BF" stroke-width="2.5" fill="none" marker-end="url(#pa)"/>
+  <path class="pp-flow" d="M710 140H754" stroke="#9DB0BF" stroke-width="2.5" fill="none" marker-end="url(#pa)"/>
+  <path class="pp-flow pp-loop" d="M608 242V290H358V246" stroke="#F2A65A" stroke-width="2.5" fill="none" marker-end="url(#po)"/>
+  <text x="483" y="312" text-anchor="middle" fill="#F2A65A" font-size="13" font-weight="600">Feed the prediction back in and repeat: 18 steps × 10 min = 3 hours</text>
+  <text x="483" y="334" text-anchor="middle" fill="#9DB0BF" font-size="12">No weather-model data is used: everything is learned from satellite, radar and lightning observations.</text>
+  <text x="8" y="24" fill="#9DB0BF" font-size="12">One forecast step</text>
+</svg>
+</dialog>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="app.js"></script>
