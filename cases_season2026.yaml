@@ -1,0 +1,237 @@
+# Fixed-schedule season test: every day at 2 pm MST (21Z), Jul 1 - Sep 15, 2026.
+# Not chosen by weather, so it measures false alarms and quiet-day behavior.
+#   uv run python hindcast.py --cases cases_season2026.yaml --members 6 --hours 3 --padding 250 --tag season2026
+#   uv run python season_scores.py outputs/hindcast_season2026
+
+cases:
+  - name: 2026-07-01_21z
+    init: "2026-07-01T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-02_21z
+    init: "2026-07-02T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-03_21z
+    init: "2026-07-03T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-04_21z
+    init: "2026-07-04T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-05_21z
+    init: "2026-07-05T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-06_21z
+    init: "2026-07-06T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-07_21z
+    init: "2026-07-07T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-08_21z
+    init: "2026-07-08T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-09_21z
+    init: "2026-07-09T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-10_21z
+    init: "2026-07-10T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-11_21z
+    init: "2026-07-11T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-12_21z
+    init: "2026-07-12T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-13_21z
+    init: "2026-07-13T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-14_21z
+    init: "2026-07-14T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-15_21z
+    init: "2026-07-15T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-16_21z
+    init: "2026-07-16T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-17_21z
+    init: "2026-07-17T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-18_21z
+    init: "2026-07-18T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-19_21z
+    init: "2026-07-19T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-20_21z
+    init: "2026-07-20T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-21_21z
+    init: "2026-07-21T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-22_21z
+    init: "2026-07-22T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-23_21z
+    init: "2026-07-23T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-24_21z
+    init: "2026-07-24T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-25_21z
+    init: "2026-07-25T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-26_21z
+    init: "2026-07-26T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-27_21z
+    init: "2026-07-27T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-28_21z
+    init: "2026-07-28T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-29_21z
+    init: "2026-07-29T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-30_21z
+    init: "2026-07-30T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-07-31_21z
+    init: "2026-07-31T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-01_21z
+    init: "2026-08-01T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-02_21z
+    init: "2026-08-02T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-03_21z
+    init: "2026-08-03T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-04_21z
+    init: "2026-08-04T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-05_21z
+    init: "2026-08-05T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-06_21z
+    init: "2026-08-06T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-07_21z
+    init: "2026-08-07T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-08_21z
+    init: "2026-08-08T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-09_21z
+    init: "2026-08-09T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-10_21z
+    init: "2026-08-10T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-11_21z
+    init: "2026-08-11T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-12_21z
+    init: "2026-08-12T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-13_21z
+    init: "2026-08-13T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-14_21z
+    init: "2026-08-14T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-15_21z
+    init: "2026-08-15T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-16_21z
+    init: "2026-08-16T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-17_21z
+    init: "2026-08-17T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-18_21z
+    init: "2026-08-18T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-19_21z
+    init: "2026-08-19T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-20_21z
+    init: "2026-08-20T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-21_21z
+    init: "2026-08-21T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-22_21z
+    init: "2026-08-22T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-23_21z
+    init: "2026-08-23T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-24_21z
+    init: "2026-08-24T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-25_21z
+    init: "2026-08-25T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-26_21z
+    init: "2026-08-26T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-27_21z
+    init: "2026-08-27T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-28_21z
+    init: "2026-08-28T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-29_21z
+    init: "2026-08-29T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-30_21z
+    init: "2026-08-30T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-08-31_21z
+    init: "2026-08-31T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-01_21z
+    init: "2026-09-01T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-02_21z
+    init: "2026-09-02T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-03_21z
+    init: "2026-09-03T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-04_21z
+    init: "2026-09-04T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-05_21z
+    init: "2026-09-05T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-06_21z
+    init: "2026-09-06T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-07_21z
+    init: "2026-09-07T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-08_21z
+    init: "2026-09-08T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-09_21z
+    init: "2026-09-09T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-10_21z
+    init: "2026-09-10T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-11_21z
+    init: "2026-09-11T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-12_21z
+    init: "2026-09-12T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-13_21z
+    init: "2026-09-13T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-14_21z
+    init: "2026-09-14T21:00"
+    note: "Season test, 2 pm MST"
+  - name: 2026-09-15_21z
+    init: "2026-09-15T21:00"
+    note: "Season test, 2 pm MST"
