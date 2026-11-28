@@ -405,6 +405,16 @@ setInterval(async () => {
 
 window.addEventListener('resize', () => { if (S.data) { drawSkill(); drawPoint(); drawEventStrip(); } });
 
+// Featured storm days, shown first in the menu (see About page, "Storm days to start with")
+const FEATURED = [
+  { day: '2026-07-12', note: 'Valley dust storm, severe storms, flash flooding' },
+  { day: '2026-09-16', note: 'Widespread flash flooding, both offices' },
+  { day: '2025-08-25', note: 'Dust storms and damaging wind' },
+  { day: '2026-08-05', note: 'Severe storms with tornado warnings' },
+  { day: '2026-08-19', note: 'Hail, wind and flash flooding' },
+  { day: '2025-09-03', note: 'A clear miss: dust and scattered storms' },
+];
+
 (async function init() {
   const idx = await getJSON('data/cases.json').catch(() => ({ cases: [] }));
   S.cases = idx.cases;
@@ -417,8 +427,13 @@ window.addEventListener('resize', () => { if (S.data) { drawSkill(); drawPoint()
   let hasLive = false;
   try { const li = await getJSON('data/live/index.json'); hasLive = li.runs && li.runs.length > 0; } catch (e) { /* no live runs yet */ }
   const dayKeys = Object.keys(S.days).sort();
+  const featKey = f => dayKeys.find(k => k.startsWith(f.day));
+  const feat = FEATURED.map(f => ({ ...f, key: featKey(f) })).filter(f => f.key);
+  const featSet = new Set(feat.map(f => f.key));
+  const opt = (k, note) => `<option value="${k}">${S.days[k].label} — ${(note || S.days[k].note || '').slice(0, 55)}${S.days[k].runs.length > 1 ? ` (${S.days[k].runs.length} runs)` : ''}</option>`;
   $('caseSelect').innerHTML = (hasLive ? ['<option value="__live">Latest live run</option>'] : [])
-    .concat(dayKeys.map(k => `<option value="${k}">${S.days[k].label} — ${(S.days[k].note || '').slice(0, 55)}${S.days[k].runs.length > 1 ? ` (${S.days[k].runs.length} runs)` : ''}</option>`)).join('');
+    .concat(feat.length ? [`<optgroup label="★ Start here">${feat.map(f => opt(f.key, '★ ' + f.note)).join('')}</optgroup>`] : [])
+    .concat([`<optgroup label="All storm days">${dayKeys.filter(k => !featSet.has(k)).map(k => opt(k)).join('')}</optgroup>`]).join('');
   const qs = new URLSearchParams(location.search), want = qs.get('case');
   if (qs.get('product') && PRODUCTS.some(p => p.id === qs.get('product'))) S.product = qs.get('product');
   if (qs.get('lead')) S.pendingLead = +qs.get('lead');
@@ -426,7 +441,7 @@ window.addEventListener('resize', () => { if (S.data) { drawSkill(); drawPoint()
   if (want) { const c = S.cases.find(c => c.name === want); if (c) { S.day = c.day || c.name; startRun = c.name; } }
   if (want === '__live' && hasLive) { $('caseSelect').value = '__live'; return loadCase('__live'); }
   if (!startRun && hasLive) { $('caseSelect').value = '__live'; return loadCase('__live'); }
-  if (!startRun) { S.day = dayKeys.find(k => k.startsWith('2025-08-25')) || dayKeys.find(k => k.startsWith('2026-08-05')) || dayKeys[0]; if (!S.day) return; startRun = S.days[S.day].runs[0].name; }
+  if (!startRun) { S.day = (feat[0] && feat[0].key) || dayKeys[0]; if (!S.day) return; startRun = S.days[S.day].runs[0].name; }
   $('caseSelect').value = S.day;
   loadCase(startRun);
 })();
