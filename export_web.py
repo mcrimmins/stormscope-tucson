@@ -290,6 +290,47 @@ def save_footprint_png(mask, path):
     plt.imsave(path, rgba, origin="lower")
 
 
+# ---- Overlay viewer: forecast contours drawn on top of the observations ----------
+OVERLAY_LEVELS = {
+    "storm": [0.3, 0.5, 0.7], "new": [0.3, 0.5, 0.7], "rain": [0.3, 0.5, 0.7],
+    "strong": [0.3, 0.5, 0.7], "lightning": [0.3, 0.5, 0.7],
+    "member": [35, 50],            # dBZ
+    "sat": [235, 215],             # K, colder = higher cloud tops (contour encloses colder)
+    "max1": [0.3, 0.5, 0.7], "max3": [0.3, 0.5, 0.7],
+    "arrive": [60, 180],           # minutes: storms by 1 h, by 3 h
+}
+
+
+def contour_fc(field, levels, lats, lons, below=False):
+    """Smoothed contour lines of a gridded field as a GeoJSON FeatureCollection."""
+    f = np.array(field, dtype=np.float32)
+    if below:                                   # enclose values below the level (cold IR, early arrival)
+        f = -np.where(np.isfinite(f), f, 1e6)
+        levels = [-v for v in levels]
+    f = gaussian_filter(np.nan_to_num(f, nan=np.nanmin(f) if np.isfinite(f).any() else 0), 1.0)
+    feats = []
+    fig = plt.figure()
+    try:
+        for lv, orig in zip(levels, OVERLAY_LEVELS_ORDER(levels, below)):
+            if not (np.nanmin(f) < lv < np.nanmax(f)):
+                continue
+            cs = plt.contour(lons, lats, f, levels=[lv])
+            for seg in cs.allsegs[0]:
+                if len(seg) >= 8:
+                    coords = [[round(float(x), 3), round(float(y), 3)] for x, y in seg[::2]]
+                    coords.append([round(float(seg[-1][0]), 3), round(float(seg[-1][1]), 3)])
+                    feats.append({"type": "Feature", "properties": {"level": orig},
+                                  "geometry": {"type": "LineString", "coordinates": coords}})
+            plt.clf()
+    finally:
+        plt.close(fig)
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def OVERLAY_LEVELS_ORDER(levels, below):
+    return [-v for v in levels] if below else list(levels)
+
+
 def first_arrival(stack, leads, thresh=0.5 - 1e-6):
     """Minutes until the field first reaches thresh (inf where never)."""
     hit = np.nan_to_num(stack, nan=0) >= thresh
@@ -367,6 +408,7 @@ def export_case(case_dir: Path, meta: dict, out: Path):
     glm_frac = []
     storm_grids = []
     obs_grids = []
+    overlay = {k: {} for k in ("storm", "new", "rain", "strong", "lightning", "member", "sat")}
 
     for s, L in enumerate(leads):
         fields = {
@@ -382,6 +424,7 @@ def export_case(case_dir: Path, meta: dict, out: Path):
             fn = f"{k}_{L:03d}.png"
             save_png(g, img / fn, PROB_COLORS, PROB_BOUNDS)
             products[k].append(f"data/img/{name}/{fn}")
+            overlay[k][str(L)] = contour_fc(g, OVERLAY_LEVELS[k], lats, lons)
             if k == "storm":
                 storm_grids.append(g)
             if k in ("storm", "rain", "lightning"):
@@ -393,9 +436,13 @@ def export_case(case_dir: Path, meta: dict, out: Path):
             fn = f"{k}_{L:03d}.png"
             save_png(g, img / fn, REFL_COLORS, REFL_BOUNDS)
             products[k].append(f"data/img/{name}/{fn}")
+            if k == "member":
+                overlay["member"][str(L)] = contour_fc(g, OVERLAY_LEVELS["member"], lats, lons)
         if ir_fc is not None:
             fn = f"sat_{L:03d}.png"
-            save_ir_png(regrid(np.where(valid, ir_fc[0, s], np.nan)), img / fn)
+            g_ir = regrid(np.where(valid, ir_fc[0, s], np.nan))
+            overlay["sat"][str(L)] = contour_fc(g_ir, OVERLAY_LEVELS["sat"], lats, lons, below=True)
+            save_ir_png(g_ir, img / fn)
             products["sat"].append(f"data/img/{name}/{fn}")
         obs_n = regrid(np.where(valid, maximum_filter(np.nan_to_num(obs[s]) >= 35, size=NBHD), np.nan))
         obs_grids.append(np.nan_to_num(obs_n, nan=0))
@@ -425,6 +472,21 @@ def export_case(case_dir: Path, meta: dict, out: Path):
         },
     }
     data["conf"] = export_outlook(name, img, leads, storm_grids, obs_grids, lats, lons, products, out)
+    # summary-map contours for the overlay viewer
+    P = np.stack(storm_grids)
+    with np.errstate(all="ignore"):
+        h1 = np.array(leads) <= 60
+        overlay["max1"] = {"all": contour_fc(np.nanmax(P[h1], axis=0), OVERLAY_LEVELS["max1"], lats, lons)}
+        overlay["max3"] = {"all": contour_fc(np.nanmax(P, axis=0), OVERLAY_LEVELS["max3"], lats, lons)}
+    arr = first_arrival(P, leads)
+    overlay["arrive"] = {"all": contour_fc(np.where(np.isfinite(arr), arr, 999), OVERLAY_LEVELS["arrive"], lats, lons, below=True)}
+    if ir_fc is None:
+        del overlay["sat"]
+    data["overlay"] = {}
+    for k, v in overlay.items():
+        fn = f"{name}_ov_{k}.json"
+        (out / fn).write_text(json.dumps(v, separators=(",", ":")))
+        data["overlay"][k] = {"src": f"data/{fn}", "levels": OVERLAY_LEVELS[k]}
     data["conf_tiers"] = [{"upto": u, "likely_members": round(l * 6), "possible_members": round(p * 6),
                            "likely_verified": lv, "possible_verified": pv} for u, l, p, lv, pv in CONF_TIERS]
     data["inputs"] = export_inputs(name, ds, leads, t0, regrid, img, products)

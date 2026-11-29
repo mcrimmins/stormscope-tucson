@@ -34,7 +34,7 @@ const conf = (L, p) => (p && p.maxLead && L > p.maxLead)
   : CONF.find(c => L <= c.max);
 const MINOR = new Set(['Marana', 'Oro Valley', 'Vail', 'Benson', 'Sells']);
 
-const S = { cases: [], data: null, live: false, product: 'arrive', lead: 0, city: 'Tucson', playing: false, timer: null, compare: true, fitted: false, liveRun: null, nws: null, showWWA: true, showLSR: true, days: {}, day: null, name: null, pendingLead: null, pre: null, showCtx: true, showConf: true, conf: null, confName: null };
+const S = { cases: [], data: null, live: false, product: 'arrive', lead: 0, city: 'Tucson', playing: false, timer: null, compare: true, fitted: false, liveRun: null, nws: null, showWWA: true, showLSR: true, days: {}, day: null, name: null, pendingLead: null, pre: null, showCtx: true, showConf: true, conf: null, confName: null, view: 'split', ov: {} };
 const $ = (id) => document.getElementById(id);
 const getJSON = async (u) => { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(u); return r.json(); };
 
@@ -152,6 +152,13 @@ function render() {
   $('leadLabel').textContent = `${leadText(L)} · ${d.valid_mst[S.lead]}`;
   $('confBadge').textContent = p.summary ? 'Summary map' : c.label;
   $('confBadge').className = 'badge ' + (p.summary ? 'input' : c.key);
+  const ovOn = S.view === 'overlay' && !S.live && d.overlay && d.overlay[S.product];
+  if (ovOn) {
+    const what = p.summary ? span : valid;
+    const obsLbl = (p.obs && d.products[p.obs]) ? p.obsTag.replace(/^Observed:?\s*/, '') : (S.product === 'sat' && d.products.obs_sat) ? 'GOES infrared' : 'MRMS radar';
+    $('leftTag').innerHTML = `<span class="tagkind obs">Observed <span class="tagkind fc" style="display:inline">+ forecast contours</span></span><span class="tagmain">${what}</span>` +
+      `<span class="tagline">${obsLbl} · contours: ${p.label}, made ${start}${p.summary ? '' : `, <b>${leadWords(L)} ahead</b>`}</span>`;
+  } else
   $('leftTag').innerHTML = p.summary
     ? tag('fc', [`${p.label}`, `made ${start} · covers ${span}`])
     : tag('fc', [`valid ${valid}`, `made ${start} · <b>${leadWords(L)} ahead</b> · ${p.label}`]);
@@ -160,23 +167,85 @@ function render() {
   $('rightTag').innerHTML = S.live ? tag('obs', [`${start} (forecast start)`, 'MRMS radar · future not observed yet'])
     : p.summary ? tag('obs', [span, obsWhat])
     : tag('obs', [valid, `${obsWhat} · same time as the forecast`]);
-  $('legend').innerHTML = legendHTML(p.legend) + confLegend(p, L);
+  $('legend').innerHTML = ovOn ? obsLegend(p) + ovLegend(p) : legendHTML(p.legend) + confLegend(p, L);
   const go = () => {
-    setOverlay(mapL, d.products[S.product][S.lead], d.bounds, (S.product === 'sat' || p.summary) ? 0.9 : c.opacity); ctxLayer(mapL); confLayer(mapL, p, L);
+    if (ovOn) { setOverlay(mapL, obsUrl(S.lead), d.bounds, 0.85); ctxLayer(mapL); confLayer(mapL, null, 0); ovLayer(mapL, p, L); }
+    else { setOverlay(mapL, d.products[S.product][S.lead], d.bounds, (S.product === 'sat' || p.summary) ? 0.9 : c.opacity); ctxLayer(mapL); confLayer(mapL, p, L); ovLayer(mapL, null, 0); }
     nwsLayers(mapL, true); nwsFilter(mapL);
-    if (S.compare && mapR._ok) { setOverlay(mapR, obsUrl(S.lead), d.bounds); ctxLayer(mapR); nwsLayers(mapR, false); nwsFilter(mapR); }
+    if (S.compare && !ovOn && mapR._ok) { setOverlay(mapR, obsUrl(S.lead), d.bounds); ctxLayer(mapR); nwsLayers(mapR, false); nwsFilter(mapR); }
   };
   whenReady(mapL, go);
-  if (S.compare && !mapR._ok) whenReady(mapR, go);
+  if (S.compare && !ovOn && !mapR._ok) whenReady(mapR, go);
+  layoutMaps(ovOn);
   document.querySelectorAll('.prod').forEach(b => b.classList.toggle('on', b.dataset.id === S.product));
   document.querySelectorAll('.city').forEach(b => b.classList.toggle('on', b.dataset.city === S.city));
   drawPoint(); drawTiming(); drawEventStrip();
   const q = new URLSearchParams({ case: S.name, product: S.product, lead: L });
+  if (S.view === 'overlay') q.set('view', 'overlay');
   history.replaceState(null, '', `${location.pathname}?${q}`);
 }
 
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
+// ---------- overlay view: forecast contours on top of the observations ----------
+const OV_COLOR = { sat: '#FF4FD8' };
+function ovKey() { return `${S.name}|${S.product}`; }
+function ovGet(p, L) {
+  const d = S.data, meta = d.overlay && d.overlay[p.id];
+  if (!meta) return EMPTY;
+  const k = `${S.name}|${p.id}`;
+  if (!(k in S.ov)) {
+    S.ov[k] = null;
+    fetch(meta.src).then(r => r.json()).then(j => { S.ov[k] = j; if (S.view === 'overlay' && ovKey() === k) render(); }).catch(() => { S.ov[k] = {}; });
+    return EMPTY;
+  }
+  const j = S.ov[k]; if (!j) return EMPTY;
+  return (p.summary ? j.all : j[String(L)]) || EMPTY;
+}
+function ovLayer(map, p, L) {
+  const data = p ? ovGet(p, L) : EMPTY;
+  const lv = p && S.data.overlay && S.data.overlay[p.id] ? S.data.overlay[p.id].levels : [0, 1, 2];
+  const color = (p && OV_COLOR[p.id]) || '#FFFFFF';
+  if (!map.getSource('ovc')) {
+    map.addSource('ovc', { type: 'geojson', data });
+    map.addLayer({ id: 'ovc-halo', type: 'line', source: 'ovc', paint: { 'line-color': '#0B1014', 'line-width': 5, 'line-opacity': 0.6 } });
+    map.addLayer({ id: 'ovc-low', type: 'line', source: 'ovc', paint: { 'line-width': 1.6, 'line-dasharray': [2, 1.5] } });
+    map.addLayer({ id: 'ovc-hi', type: 'line', source: 'ovc', paint: { 'line-width': 2.5 } });
+  } else map.getSource('ovc').setData(data);
+  map.setFilter('ovc-low', ['==', ['get', 'level'], lv[0]]);
+  map.setFilter('ovc-hi', ['!=', ['get', 'level'], lv[0]]);
+  map.setPaintProperty('ovc-low', 'line-color', color);
+  map.setPaintProperty('ovc-hi', 'line-color', color);
+  map.setPaintProperty('ovc-hi', 'line-width', lv.length > 2 ? ['match', ['get', 'level'], lv[2], 4, 2.5] : 3);
+  ['ovc-halo', 'ovc-low', 'ovc-hi'].forEach(id => map.moveLayer(id));
+}
+function ovLevelText(p, v) {
+  if (p.id === 'member') return `${v} dBZ`;
+  if (p.id === 'sat') return `colder than ${v} K`;
+  if (p.id === 'arrive') return v <= 60 ? 'storms by 1 h' : 'storms by 3 h';
+  return `${Math.round(v * 100)}%`;
+}
+function ovLegend(p) {
+  const meta = S.data.overlay[p.id], lv = meta.levels, color = OV_COLOR[p.id] || '#FFFFFF';
+  const line = (v, i) => `<span class="ovkey"><i style="border-top:${i === 0 ? '2px dashed' : (i === 2 ? '4px solid' : '3px solid')} ${color}"></i>${ovLevelText(p, v)}</span>`;
+  return `<span class="ovkeys"><span>Forecast:</span>${lv.map(line).join('')}</span>`;
+}
+function obsLegend(p) {
+  if (p.id === 'arrive') return legendHTML('arrive').replace('Storms arrive in', 'Observed storms arrived in');
+  if (p.id === 'max1' || p.id === 'max3') return `<span class="chip"><i style="background:#D9E2E8"></i>Observed storms</span>`;
+  if (p.id === 'sat' && S.data.products.obs_sat) return legendHTML('ir');
+  return legendHTML('refl');
+}
+function layoutMaps(ovOn) {
+  const single = ovOn || !S.compare;
+  $('rightWrap').style.display = single ? 'none' : '';
+  if ($('maps').classList.contains('single') !== single) {
+    $('maps').classList.toggle('single', single);
+    setTimeout(() => { mapL.resize(); mapR.resize(); }, 50);
+  }
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
+}
+
 // ---------- confidence outlines (tiers calibrated on the 2026 fair test) ----------
 const TIER_STYLE = { likely: { color: '#FF5A36', width: 3 }, possible: { color: '#F4D35E', width: 2 } };
 function confTier(L) { const t = (S.data.conf_tiers || []).find(t => L <= t.upto); return t || (S.data.conf_tiers || []).slice(-1)[0]; }
@@ -479,12 +548,8 @@ $('playBtn').onclick = () => {
   S.playing = true; $('playBtn').textContent = '❚❚'; $('playBtn').setAttribute('aria-label', 'Pause loop');
   S.timer = setInterval(() => { setTl((tlIndex() + 1) % (tlMax() + 1)); setSlider(); render(); }, 600);
 };
-$('compareToggle').onchange = e => {
-  S.compare = e.target.checked;
-  $('rightWrap').style.display = S.compare ? '' : 'none';
-  $('maps').classList.toggle('single', !S.compare);
-  setTimeout(() => { mapL.resize(); mapR.resize(); render(); }, 50);
-};
+$('compareToggle').onchange = e => { S.compare = e.target.checked; render(); };
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => { S.view = b.dataset.view; render(); });
 function drawRunPicker() {
   const runs = dayRuns();
   $('runField').style.display = runs.length > 1 ? '' : 'none';
@@ -601,6 +666,7 @@ const FEATURED = [
   const qs = new URLSearchParams(location.search), want = qs.get('case');
   if (qs.get('product') && PRODUCTS.some(p => p.id === qs.get('product'))) S.product = qs.get('product');
   if (qs.get('lead')) S.pendingLead = +qs.get('lead');
+  if (qs.get('view') === 'overlay') S.view = 'overlay';
   let startRun = null;
   if (want) { const c = S.cases.find(c => c.name === want); if (c) { S.day = c.day || c.name; startRun = c.name; } }
   if (want === '__live' && hasLive) { $('caseSelect').value = '__live'; return loadCase('__live'); }
