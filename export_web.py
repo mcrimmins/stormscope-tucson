@@ -30,7 +30,7 @@ import pandas as pd  # noqa: E402
 import xarray as xr  # noqa: E402
 import yaml  # noqa: E402
 from matplotlib.colors import ListedColormap, BoundaryNorm  # noqa: E402
-from scipy.ndimage import maximum_filter  # noqa: E402
+from scipy.ndimage import gaussian_filter, maximum_filter  # noqa: E402
 from scipy.spatial import cKDTree  # noqa: E402
 
 REGION = (29.5, 35.5, -114.5, -107.5)       # S, N, W, E
@@ -221,6 +221,115 @@ def export_inputs(name, ds, leads, t0, regrid, img, products):
     }
 
 
+# ---- Outlook products and confidence outlines -------------------------------------
+# Confidence tiers come from the 2026 fair test (season_scores.py: one run every
+# afternoon, Jul 1-Sep 15, 76 days). For each lead window, the smallest fraction of
+# the 6 members whose areas verified (storm >=35 dBZ within ~10 km) at least 60% of
+# the time is "Storms likely"; at least 30% is "Storms possible".
+#   observed frequency for 2/6, 3/6, 4/6, 5/6, 6/6 members:
+#   <=1 h: .38 .52 .66 .77 .86   1-2 h: .33 .43 .54 .63 .68   2-3 h: .26 .33 .38 .47 .64
+CONF_TIERS = [  # (up to lead minutes, likely threshold, possible threshold, likely verified, possible verified)
+    (60, 4 / 6, 2 / 6, 0.66, 0.38),
+    (120, 5 / 6, 2 / 6, 0.63, 0.33),
+    (180, 6 / 6, 3 / 6, 0.64, 0.33),
+]
+ARRIVE = [(30, "#F2542D"), (60, "#F2A65A"), (120, "#E8D36A"), (180, "#7FB6D9")]   # minutes, color
+OBS_FOOT = "#D9E2E8"
+
+
+def tiers_for(L):
+    for upto, likely, possible, *_ in CONF_TIERS:
+        if L <= upto:
+            return likely, possible
+    return CONF_TIERS[-1][1], CONF_TIERS[-1][2]
+
+
+def outline(mask, lats, lons, min_pts=8):
+    """Smoothed outline(s) of a boolean mask on the lat/lon grid as GeoJSON LineStrings."""
+    if not mask.any():
+        return []
+    sm = gaussian_filter(mask.astype(np.float32), 1.0)
+    fig = plt.figure()
+    cs = plt.contour(lons, lats, sm, levels=[0.5])
+    segs = cs.allsegs[0]
+    plt.close(fig)
+    lines = []
+    for seg in segs:
+        if len(seg) >= min_pts:
+            lines.append([[round(float(x), 3), round(float(y), 3)] for x, y in seg[::2]] +
+                         [[round(float(seg[-1][0]), 3), round(float(seg[-1][1]), 3)]])
+    return lines
+
+
+def conf_fc(likely, possible, lats, lons):
+    feats = []
+    for tier, m in (("possible", possible), ("likely", likely)):
+        for line in outline(m, lats, lons):
+            feats.append({"type": "Feature", "properties": {"tier": tier},
+                          "geometry": {"type": "LineString", "coordinates": line}})
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def save_arrival_png(first_min, path):
+    rgba = np.zeros(first_min.shape + (4,), np.float32)
+    lo = 0
+    for upto, color in ARRIVE:
+        from matplotlib.colors import to_rgb
+        sel = (first_min > lo) & (first_min <= upto)
+        rgba[sel, :3] = to_rgb(color)
+        rgba[sel, 3] = 0.8
+        lo = upto
+    plt.imsave(path, rgba, origin="lower")
+
+
+def save_footprint_png(mask, path):
+    from matplotlib.colors import to_rgb
+    rgba = np.zeros(mask.shape + (4,), np.float32)
+    rgba[mask, :3] = to_rgb(OBS_FOOT)
+    rgba[mask, 3] = 0.6
+    plt.imsave(path, rgba, origin="lower")
+
+
+def first_arrival(stack, leads, thresh=0.5 - 1e-6):
+    """Minutes until the field first reaches thresh (inf where never)."""
+    hit = np.nan_to_num(stack, nan=0) >= thresh
+    out = np.full(stack.shape[1:], np.inf, np.float32)
+    for s in range(len(leads) - 1, -1, -1):
+        out[hit[s]] = leads[s]
+    return out
+
+
+def export_outlook(name, img, leads, storm_grids, obs_grids, lats, lons, products, out):
+    P = np.stack(storm_grids)                     # lead, lat, lon (storm chance)
+    O = np.stack(obs_grids) > 0.5                 # observed storm within ~10 km
+    L = np.array(leads)
+    h1 = L <= 60
+    save = lambda key, fn: products.setdefault(key, [f"data/img/{name}/{fn}"] * len(leads))
+    save_arrival_png(first_arrival(P, leads), img / "arrive.png"); save("arrive", "arrive.png")
+    save_arrival_png(first_arrival(O.astype(np.float32), leads), img / "obs_arrive.png"); save("obs_arrive", "obs_arrive.png")
+    with np.errstate(all="ignore"):
+        save_png(np.nanmax(P[h1], axis=0), img / "max1.png", PROB_COLORS, PROB_BOUNDS); save("max1", "max1.png")
+        save_png(np.nanmax(P, axis=0), img / "max3.png", PROB_COLORS, PROB_BOUNDS); save("max3", "max3.png")
+    save_footprint_png(O[h1].any(axis=0), img / "obs_max1.png"); save("obs_max1", "obs_max1.png")
+    save_footprint_png(O.any(axis=0), img / "obs_max3.png"); save("obs_max3", "obs_max3.png")
+
+    conf = {"leads": {}, "h1": None, "h3": None}
+    lk_all = np.zeros(P.shape[1:], bool); ps_all = np.zeros(P.shape[1:], bool)
+    lk_h1 = np.zeros(P.shape[1:], bool); ps_h1 = np.zeros(P.shape[1:], bool)
+    for s, lead in enumerate(leads):
+        tl, tp = tiers_for(lead)
+        p = np.nan_to_num(P[s], nan=0)
+        lk, ps = p >= tl - 1e-3, p >= tp - 1e-3
+        conf["leads"][str(lead)] = conf_fc(lk, ps, lats, lons)
+        lk_all |= lk; ps_all |= ps
+        if lead <= 60:
+            lk_h1 |= lk; ps_h1 |= ps
+    conf["h1"] = conf_fc(lk_h1, ps_h1, lats, lons)
+    conf["h3"] = conf_fc(lk_all, ps_all, lats, lons)
+    (out / f"{name}_conf.json").write_text(json.dumps(conf, separators=(",", ":")))
+    return f"data/{name}_conf.json"
+
+
 def nbhd_prob(members, thresh):
     hits = members >= thresh
     return np.stack([maximum_filter(h, size=NBHD) for h in hits]).mean(axis=0)
@@ -257,6 +366,7 @@ def export_case(case_dir: Path, meta: dict, out: Path):
     ir_fc = ds.abi13c.values.astype(np.float32) if "abi13c" in ds else None
     glm_frac = []
     storm_grids = []
+    obs_grids = []
 
     for s, L in enumerate(leads):
         fields = {
@@ -288,6 +398,7 @@ def export_case(case_dir: Path, meta: dict, out: Path):
             save_ir_png(regrid(np.where(valid, ir_fc[0, s], np.nan)), img / fn)
             products["sat"].append(f"data/img/{name}/{fn}")
         obs_n = regrid(np.where(valid, maximum_filter(np.nan_to_num(obs[s]) >= 35, size=NBHD), np.nan))
+        obs_grids.append(np.nan_to_num(obs_n, nan=0))
         for c, (i, j) in city_ix.items():
             v = obs_n[i, j]
             points[c]["obs_storm"].append(None if np.isnan(v) else int(v > 0.5))
@@ -313,6 +424,9 @@ def export_case(case_dir: Path, meta: dict, out: Path):
             "bias35": series(35, "freq_bias"), "bias20": series(20, "freq_bias"),
         },
     }
+    data["conf"] = export_outlook(name, img, leads, storm_grids, obs_grids, lats, lons, products, out)
+    data["conf_tiers"] = [{"upto": u, "likely_members": round(l * 6), "possible_members": round(p * 6),
+                           "likely_verified": lv, "possible_verified": pv} for u, l, p, lv, pv in CONF_TIERS]
     data["inputs"] = export_inputs(name, ds, leads, t0, regrid, img, products)
     if not products["sat"]:
         del products["sat"]

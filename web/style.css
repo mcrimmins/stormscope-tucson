@@ -97,3 +97,13 @@ dialog.how::backdrop{background:rgba(5,8,10,.7)}
 @keyframes ppIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @keyframes ppFlow{to{stroke-dashoffset:-24}}
 @media (prefers-reduced-motion:reduce){.pipeline .pp-box,.pipeline .pp-flow{animation:none}}
+
+/* outlook + confidence outlines */
+.prodgroup{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:10px 0 4px}
+.prodgroup:first-child{margin-top:0}
+.legend .chip{display:inline-flex;align-items:center;gap:5px;margin-left:8px}
+.legend .chip i{width:14px;height:10px;border-radius:2px;display:inline-block}
+.tierkey{display:inline-flex;align-items:center;gap:6px;margin-left:14px;cursor:help}
+.tierkey i{width:20px;height:0;display:inline-block;border-top:3px solid #FF5A36}
+.tierkey i.possible{border-top:2px dashed #F4D35E;margin-left:6px}
+.tierkey b{font-weight:400;color:var(--muted)}

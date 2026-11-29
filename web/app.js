@@ -1,6 +1,9 @@
 // StormScope Tucson viewer: live runs + case studies
 const PRODUCTS = [
-  { id: 'storm', label: 'Storm chance', sub: '≥35 dBZ within 10 km', legend: 'prob' },
+  { id: 'arrive', group: 'Outlook · next 3 hours', label: 'When storms arrive', sub: 'First time storm chance reaches 50%', legend: 'arrive', summary: true, obs: 'obs_arrive', obsTag: 'Observed: when storms arrived', conf: 'h3' },
+  { id: 'max1', group: 'Outlook · next 3 hours', label: 'Highest chance, next hour', sub: 'Storm chance ≥35 dBZ within 10 km', legend: 'prob', summary: true, obs: 'obs_max1', obsTag: 'Observed storms, next hour', conf: 'h1' },
+  { id: 'max3', group: 'Outlook · next 3 hours', label: 'Highest chance, next 3 hours', sub: 'Storm chance ≥35 dBZ within 10 km', legend: 'prob', summary: true, obs: 'obs_max3', obsTag: 'Observed storms, next 3 hours', conf: 'h3' },
+  { id: 'storm', group: 'Step by step · every 10 minutes', label: 'Storm chance', sub: '≥35 dBZ within 10 km', legend: 'prob' },
   { id: 'new', label: 'New storm development', sub: 'Storm chance where none within 30 km at start', legend: 'prob' },
   { id: 'rain', label: 'Rain chance', sub: '≥20 dBZ within 10 km', legend: 'prob' },
   { id: 'strong', label: 'Strong storm cores', sub: '≥45 dBZ · first hour only', legend: 'prob', maxLead: 60 },
@@ -10,7 +13,10 @@ const PRODUCTS = [
 ];
 // GOES clean-IR colors, warm ground -> cold cloud tops (matches export_web.IR_STOPS)
 const IR_COLORS = ['#1A1F24', '#5B636B', '#B9C0C6', '#F4F6F8', '#8FD3FF', '#2E7BBE', '#02FD02', '#FDF802', '#FD0000', '#F800FD'];
-const legendHTML = (kind) => kind === 'prob'
+const ARRIVE = [['≤30 min', '#F2542D'], ['30–60 min', '#F2A65A'], ['1–2 h', '#E8D36A'], ['2–3 h', '#7FB6D9']];
+const legendHTML = (kind) => kind === 'arrive'
+  ? `<span>Storms arrive in</span>${ARRIVE.map(([t, c]) => `<span class="chip"><i style="background:${c}"></i>${t}</span>`).join('')}`
+  : kind === 'prob'
   ? `<span>10%</span><span class="bar">${PROB_COLORS.map(c => `<i style="background:${c}"></i>`).join('')}</span><span>90%+</span>`
   : kind === 'ir'
   ? `<span>Warm ground</span><span class="bar">${IR_COLORS.map(c => `<i style="background:${c}"></i>`).join('')}</span><span>Cold cloud tops</span>`
@@ -28,7 +34,7 @@ const conf = (L, p) => (p && p.maxLead && L > p.maxLead)
   : CONF.find(c => L <= c.max);
 const MINOR = new Set(['Marana', 'Oro Valley', 'Vail', 'Benson', 'Sells']);
 
-const S = { cases: [], data: null, live: false, product: 'storm', lead: 0, city: 'Tucson', playing: false, timer: null, compare: true, fitted: false, liveRun: null, nws: null, showWWA: true, showLSR: true, days: {}, day: null, name: null, pendingLead: null, pre: null, showCtx: true };
+const S = { cases: [], data: null, live: false, product: 'arrive', lead: 0, city: 'Tucson', playing: false, timer: null, compare: true, fitted: false, liveRun: null, nws: null, showWWA: true, showLSR: true, days: {}, day: null, name: null, pendingLead: null, pre: null, showCtx: true, showConf: true, conf: null, confName: null };
 const $ = (id) => document.getElementById(id);
 const getJSON = async (u) => { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(u); return r.json(); };
 
@@ -90,8 +96,10 @@ function drawCities() {
 const preload = (urls) => (urls || []).forEach(u => { const i = new Image(); i.src = u; });
 const leadText = (min) => `+${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
 const obsUrl = (i) => S.live ? S.data.obs_init
+  : (prod().obs && S.data.products[prod().obs]) ? S.data.products[prod().obs][i]
   : (S.product === 'sat' && S.data.products.obs_sat && S.data.products.obs_sat[i]) ? S.data.products.obs_sat[i]
   : S.data.products.obs[i];
+const prod = () => PRODUCTS.find(x => x.id === S.product) || PRODUCTS[0];
 // Timeline = the hour of observations before the start (if exported) + the forecast leads
 const inputs = () => (S.data && !S.live && S.data.inputs) || null;
 const nIn = () => inputs() ? inputs().leads.length : 0;
@@ -111,7 +119,7 @@ function renderPre() {
   $('rightTag').textContent = 'Input · MRMS radar + GLM lightning (yellow)';
   $('legend').innerHTML = legendHTML('ir');
   const go = () => {
-    setOverlay(mapL, inp.sat[S.pre], d.bounds, 0.9); ctxLayer(mapL);
+    setOverlay(mapL, inp.sat[S.pre], d.bounds, 0.9); ctxLayer(mapL); confLayer(mapL, null, 0);
     nwsLayers(mapL, true); nwsFilter(mapL);
     if (S.compare && mapR._ok) { setOverlay(mapR, inp.radar[S.pre], d.bounds); ctxLayer(mapR); nwsLayers(mapR, false); nwsFilter(mapR); }
   };
@@ -130,17 +138,20 @@ function render() {
   S.pre = null;
   const p = PRODUCTS.find(x => x.id === S.product);
   const L = d.leads[S.lead], c = conf(L, p);
-  $('productTitle').textContent = `${p.label} · ${p.sub}`;
-  $('validLabel').textContent = `Valid ${d.valid_mst[S.lead]} MST · ${leadText(L)} after a ${d.init_utc.slice(11)} UTC start`;
+  $('productTitle').textContent = p.summary ? `Outlook · ${p.label} · ${p.sub}` : `${p.label} · ${p.sub}`;
+  $('validLabel').textContent = p.summary
+    ? `${p.id === 'max1' ? 'Next hour' : 'Next 3 hours'}: ${d.valid_mst[0]}–${d.valid_mst[p.id === 'max1' ? Math.min(5, d.leads.length - 1) : d.leads.length - 1]} MST · from a ${d.init_utc.slice(11)} UTC start`
+    : `Valid ${d.valid_mst[S.lead]} MST · ${leadText(L)} after a ${d.init_utc.slice(11)} UTC start`;
   $('leadLabel').textContent = `${leadText(L)} · ${d.valid_mst[S.lead]}`;
-  $('confBadge').textContent = c.label;
-  $('confBadge').className = 'badge ' + c.key;
+  $('confBadge').textContent = p.summary ? 'Summary map' : c.label;
+  $('confBadge').className = 'badge ' + (p.summary ? 'input' : c.key);
   $('leftTag').textContent = `Forecast · ${p.label}`;
   $('rightTag').textContent = S.live ? 'Observed radar at start time'
+    : (p.obs && d.products[p.obs]) ? p.obsTag
     : (S.product === 'sat' && d.products.obs_sat) ? 'Observed satellite (GOES infrared)' : 'Observed radar (MRMS)';
-  $('legend').innerHTML = legendHTML(p.legend);
+  $('legend').innerHTML = legendHTML(p.legend) + confLegend(p, L);
   const go = () => {
-    setOverlay(mapL, d.products[S.product][S.lead], d.bounds, S.product === 'sat' ? 0.9 : c.opacity); ctxLayer(mapL);
+    setOverlay(mapL, d.products[S.product][S.lead], d.bounds, (S.product === 'sat' || p.summary) ? 0.9 : c.opacity); ctxLayer(mapL); confLayer(mapL, p, L);
     nwsLayers(mapL, true); nwsFilter(mapL);
     if (S.compare && mapR._ok) { setOverlay(mapR, obsUrl(S.lead), d.bounds); ctxLayer(mapR); nwsLayers(mapR, false); nwsFilter(mapR); }
   };
@@ -155,6 +166,42 @@ function render() {
 
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
+// ---------- confidence outlines (tiers calibrated on the 2026 fair test) ----------
+const TIER_STYLE = { likely: { color: '#FF5A36', width: 3 }, possible: { color: '#F4D35E', width: 2 } };
+function confTier(L) { const t = (S.data.conf_tiers || []).find(t => L <= t.upto); return t || (S.data.conf_tiers || []).slice(-1)[0]; }
+function confData(p, L) {
+  if (!S.conf || S.confName !== S.name || !p) return EMPTY;
+  if (p.conf) return S.conf[p.conf] || EMPTY;
+  if (['storm', 'new', 'strong', 'rain', 'lightning', 'member', 'sat'].includes(p.id)) return S.conf.leads[String(L)] || EMPTY;
+  return EMPTY;
+}
+function confLayer(map, p, L) {
+  const data = S.showConf ? confData(p, L) : EMPTY;
+  if (map.getSource('conf')) map.getSource('conf').setData(data);
+  else {
+    map.addSource('conf', { type: 'geojson', data });
+    map.addLayer({ id: 'conf-halo', type: 'line', source: 'conf', paint: { 'line-color': '#0B1014', 'line-width': ['match', ['get', 'tier'], 'likely', 5, 4], 'line-opacity': 0.5 } });
+    map.addLayer({ id: 'conf-possible', type: 'line', source: 'conf', filter: ['==', ['get', 'tier'], 'possible'],
+      paint: { 'line-color': TIER_STYLE.possible.color, 'line-width': TIER_STYLE.possible.width, 'line-dasharray': [2, 1.5] } });
+    map.addLayer({ id: 'conf-likely', type: 'line', source: 'conf', filter: ['==', ['get', 'tier'], 'likely'],
+      paint: { 'line-color': TIER_STYLE.likely.color, 'line-width': TIER_STYLE.likely.width } });
+  }
+  ['conf-halo', 'conf-possible', 'conf-likely'].forEach(id => map.moveLayer(id));
+}
+function confLegend(p, L) {
+  if (!S.showConf || !S.data.conf_tiers || !p) return '';
+  const t = p.summary ? null : confTier(L);
+  const pct = v => `${Math.round(v * 100)}%`;
+  const tip = t ? `At this lead, “likely” = ${t.likely_members} of 6 runs agree (verified ${pct(t.likely_verified)} of the time in the 2026 season test); “possible” = ${t.possible_members}+ of 6 (${pct(t.possible_verified)}).`
+    : 'Outlines enclose every area that was “likely” or “possible” at any time in the period, using lead-dependent thresholds from the 2026 season test.';
+  return `<span class="tierkey" title="${tip}"><i class="likely"></i>Storms likely <i class="possible"></i>Storms possible <b aria-hidden="true">ⓘ</b></span>`;
+}
+async function loadConf(d) {
+  S.conf = null; S.confName = null;
+  if (!d.conf) return;
+  try { S.conf = await (await fetch(d.conf)).json(); S.confName = d.name; } catch (e) { S.conf = null; }
+}
+
 // ---------- the area the model sees (REGION + padding) ----------
 function ctxLayer(map) {
   const ring = inputs() && inputs().context;
@@ -405,7 +452,9 @@ function drawSkill() {
 }
 
 // ---------- controls ----------
-$('productList').innerHTML = PRODUCTS.map(p => `<button class="prod" data-id="${p.id}">${p.label}<span>${p.sub}</span></button>`).join('');
+PRODUCTS.forEach((p, i) => { if (!p.group && i) p.group = PRODUCTS[i - 1].group; });
+$('productList').innerHTML = PRODUCTS.map((p, i) => (i === 0 || PRODUCTS[i - 1].group !== p.group ? `<div class="prodgroup">${p.group}</div>` : '') +
+  `<button class="prod" data-id="${p.id}">${p.label}<span>${p.sub}</span></button>`).join('');
 document.querySelectorAll('.prod').forEach(b => b.onclick = () => {
   S.product = b.dataset.id; preload(S.data.products[S.product]);
   const p = PRODUCTS.find(x => x.id === S.product);
@@ -441,6 +490,7 @@ $('caseSelect').onchange = e => {
   if (v === '__live') { S.day = null; return loadCase('__live'); }
   S.day = v; loadCase(S.days[v].runs[0].name);
 };
+$('confToggle').onchange = e => { S.showConf = e.target.checked; render(); };
 $('ctxToggle').onchange = e => { S.showCtx = e.target.checked; fitContext(S.showCtx); render(); };
 $('howBtn').onclick = () => $('howDialog').showModal();
 $('howClose').onclick = () => $('howDialog').close();
@@ -475,9 +525,11 @@ async function loadCase(name, keepLead = false, atTime = null) {
   else if (!keepLead) S.lead = Math.max(0, d.leads.indexOf(60));
   S.lead = Math.min(S.lead, d.leads.length - 1);
   setSlider();
-  const hasSat = !!(d.products && d.products.sat);
-  document.querySelectorAll('.prod[data-id="sat"]').forEach(b => b.style.display = hasSat ? '' : 'none');
-  if (S.product === 'sat' && !hasSat) S.product = 'storm';
+  PRODUCTS.forEach(p => { const ok = !!(d.products && d.products[p.id]); document.querySelectorAll(`.prod[data-id="${p.id}"]`).forEach(b => b.style.display = ok ? '' : 'none'); });
+  document.querySelectorAll('.prodgroup').forEach(g => { let n = g.nextElementSibling, any = false; while (n && n.classList.contains('prod')) { if (n.style.display !== 'none') any = true; n = n.nextElementSibling; } g.style.display = any ? '' : 'none'; });
+  if (!d.products[S.product]) S.product = d.products.arrive ? 'arrive' : 'storm';
+  $('confField').style.display = d.conf ? '' : 'none';
+  await loadConf(d);
   $('ctxField').style.display = inputs() && inputs().context && inputs().context.length ? '' : 'none';
   $('beforeBtn').style.display = inputs() ? '' : 'none';
   drawGallery();
