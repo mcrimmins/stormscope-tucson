@@ -107,3 +107,12 @@ dialog.how::backdrop{background:rgba(5,8,10,.7)}
 .tierkey i{width:20px;height:0;display:inline-block;border-top:3px solid #FF5A36}
 .tierkey i.possible{border-top:2px dashed #F4D35E;margin-left:6px}
 .tierkey b{font-weight:400;color:var(--muted)}
+
+/* map time tags */
+.maptag{display:flex;flex-direction:column;gap:1px;max-width:calc(100% - 70px)}
+.maptag .tagkind{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+.maptag .tagkind.fc{color:#F2A65A}
+.maptag .tagkind.obs{color:#7DBCEB}
+.maptag .tagmain{font-size:15px;font-weight:700}
+.maptag .tagline{font-size:11.5px;font-weight:400;color:#C3CFD8}
+.maptag .tagline b{color:#E6EDF2}

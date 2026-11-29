@@ -94,6 +94,9 @@ function drawCities() {
 }
 
 const preload = (urls) => (urls || []).forEach(u => { const i = new Image(); i.src = u; });
+const leadWords = (min) => min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ' ' + (min % 60) + ' min' : ''}`;
+const startMst = () => { const t = new Date(Date.parse(S.data.init_utc + 'Z') - 7 * 3600e3); let h = t.getUTCHours(), m = String(t.getUTCMinutes()).padStart(2, '0'); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return `${h}:${m} ${ap}`; };
+const tag = (kind, lines) => `<span class="tagkind ${kind}">${kind === 'fc' ? 'Forecast' : 'Observed'}</span>${lines.map((l, i) => i ? `<span class="tagline">${l}</span>` : `<span class="tagmain">${l}</span>`).join('')}`;
 const leadText = (min) => `+${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
 const obsUrl = (i) => S.live ? S.data.obs_init
   : (prod().obs && S.data.products[prod().obs]) ? S.data.products[prod().obs][i]
@@ -115,8 +118,9 @@ function renderPre() {
   $('leadLabel').textContent = `${L === 0 ? 'Start' : L + ' min'} · ${inp.valid_mst[S.pre]}`;
   $('confBadge').textContent = 'Observed input';
   $('confBadge').className = 'badge input';
-  $('leftTag').textContent = 'Input · GOES satellite infrared';
-  $('rightTag').textContent = 'Input · MRMS radar + GLM lightning (yellow)';
+  const when = inp.valid_mst[S.pre], before = L === 0 ? 'forecast start' : `${-L} min before the start`;
+  $('leftTag').innerHTML = `<span class="tagkind obs">Model input</span><span class="tagmain">${when}</span><span class="tagline">${before} · GOES satellite infrared</span>`;
+  $('rightTag').innerHTML = `<span class="tagkind obs">Model input</span><span class="tagmain">${when}</span><span class="tagline">${before} · MRMS radar + GLM lightning (yellow)</span>`;
   $('legend').innerHTML = legendHTML('ir');
   const go = () => {
     setOverlay(mapL, inp.sat[S.pre], d.bounds, 0.9); ctxLayer(mapL); confLayer(mapL, null, 0);
@@ -139,16 +143,23 @@ function render() {
   const p = PRODUCTS.find(x => x.id === S.product);
   const L = d.leads[S.lead], c = conf(L, p);
   $('productTitle').textContent = p.summary ? `Outlook · ${p.label} · ${p.sub}` : `${p.label} · ${p.sub}`;
+  const start = startMst(), valid = d.valid_mst[S.lead];
+  const endIx = p.id === 'max1' ? Math.min(5, d.leads.length - 1) : d.leads.length - 1;
+  const span = `${start}–${d.valid_mst[endIx]}`;
   $('validLabel').textContent = p.summary
-    ? `${p.id === 'max1' ? 'Next hour' : 'Next 3 hours'}: ${d.valid_mst[0]}–${d.valid_mst[p.id === 'max1' ? Math.min(5, d.leads.length - 1) : d.leads.length - 1]} MST · from a ${d.init_utc.slice(11)} UTC start`
-    : `Valid ${d.valid_mst[S.lead]} MST · ${leadText(L)} after a ${d.init_utc.slice(11)} UTC start`;
+    ? `Forecast made ${start} MST · covers ${span} (${p.id === 'max1' ? 'next hour' : 'next 3 hours'}) · start ${d.init_utc.slice(11)} UTC`
+    : `Forecast made ${start} MST · valid ${valid} MST · ${leadWords(L)} ahead · start ${d.init_utc.slice(11)} UTC`;
   $('leadLabel').textContent = `${leadText(L)} · ${d.valid_mst[S.lead]}`;
   $('confBadge').textContent = p.summary ? 'Summary map' : c.label;
   $('confBadge').className = 'badge ' + (p.summary ? 'input' : c.key);
-  $('leftTag').textContent = `Forecast · ${p.label}`;
-  $('rightTag').textContent = S.live ? 'Observed radar at start time'
-    : (p.obs && d.products[p.obs]) ? p.obsTag
-    : (S.product === 'sat' && d.products.obs_sat) ? 'Observed satellite (GOES infrared)' : 'Observed radar (MRMS)';
+  $('leftTag').innerHTML = p.summary
+    ? tag('fc', [`${p.label}`, `made ${start} · covers ${span}`])
+    : tag('fc', [`valid ${valid}`, `made ${start} · <b>${leadWords(L)} ahead</b> · ${p.label}`]);
+  const obsWhat = (p.obs && d.products[p.obs]) ? (t => t.charAt(0).toUpperCase() + t.slice(1))(p.obsTag.replace(/^Observed:?\s*/, ''))
+    : (S.product === 'sat' && d.products.obs_sat) ? 'GOES satellite infrared' : 'MRMS radar';
+  $('rightTag').innerHTML = S.live ? tag('obs', [`${start} (forecast start)`, 'MRMS radar · future not observed yet'])
+    : p.summary ? tag('obs', [span, obsWhat])
+    : tag('obs', [valid, `${obsWhat} · same time as the forecast`]);
   $('legend').innerHTML = legendHTML(p.legend) + confLegend(p, L);
   const go = () => {
     setOverlay(mapL, d.products[S.product][S.lead], d.bounds, (S.product === 'sat' || p.summary) ? 0.9 : c.opacity); ctxLayer(mapL); confLayer(mapL, p, L);
