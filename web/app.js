@@ -272,8 +272,8 @@ function confLegend(p, L) {
   if (!S.showConf || !S.data.conf_tiers || !p) return '';
   const t = p.summary ? null : confTier(L);
   const pct = v => `${Math.round(v * 100)}%`;
-  const tip = t ? `At this lead, “likely” = ${t.likely_members} of 6 runs agree (verified ${pct(t.likely_verified)} of the time in the 2026 season test); “possible” = ${t.possible_members}+ of 6 (${pct(t.possible_verified)}).`
-    : 'Outlines enclose every area that was “likely” or “possible” at any time in the period, using lead-dependent thresholds from the 2026 season test.';
+  const tip = t ? `At this lead, “likely” = ${t.likely_members} of 6 runs agree (verified ${pct(t.likely_verified)} of the time in the 2025–2026 season tests); “possible” = ${t.possible_members}+ of 6 (${pct(t.possible_verified)}).`
+    : 'Outlines enclose every area that was “likely” or “possible” at any time in the period, using lead-dependent thresholds from the 2025–2026 season tests.';
   return `<span class="tierkey" title="${tip}"><i class="likely"></i>Storms likely <i class="possible"></i>Storms possible <b aria-hidden="true">ⓘ</b></span>`;
 }
 async function loadConf(d) {

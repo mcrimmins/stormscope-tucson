@@ -222,16 +222,18 @@ def export_inputs(name, ds, leads, t0, regrid, img, products):
 
 
 # ---- Outlook products and confidence outlines -------------------------------------
-# Confidence tiers come from the 2026 fair test (season_scores.py: one run every
-# afternoon, Jul 1-Sep 15, 76 days). For each lead window, the smallest fraction of
-# the 6 members whose areas verified (storm >=35 dBZ within ~10 km) at least 60% of
-# the time is "Storms likely"; at least 30% is "Storms possible".
-#   observed frequency for 2/6, 3/6, 4/6, 5/6, 6/6 members:
-#   <=1 h: .38 .52 .66 .77 .86   1-2 h: .33 .43 .54 .63 .68   2-3 h: .26 .33 .38 .47 .64
+# Confidence tiers come from the fair tests (season_scores.py: one run every afternoon,
+# Jul 1-Sep 15, 2025 and 2026, 153 days). Thresholds were set from 2026 and checked on
+# 2025; verified frequencies below are both seasons pooled over each lead window.
+# "Storms likely" = the smallest member fraction whose areas verified (storm >=35 dBZ
+# within ~10 km) at least 60% of the time; "Storms possible" = at least 30%.
+#   observed frequency for 2/6, 3/6, 4/6, 5/6, 6/6 members (both seasons):
+#   <=1 h: .38 .52 .67 .79 .92   1-2 h: .35 .46 .57 .66 .75   2-3 h: .28 .36 .44 .51 .63
+#   (2025 alone, 2-3 h, 6/6 members: .54 -- the one tier that fell short)
 CONF_TIERS = [  # (up to lead minutes, likely threshold, possible threshold, likely verified, possible verified)
-    (60, 4 / 6, 2 / 6, 0.66, 0.38),
-    (120, 5 / 6, 2 / 6, 0.63, 0.33),
-    (180, 6 / 6, 3 / 6, 0.64, 0.33),
+    (60, 4 / 6, 2 / 6, 0.67, 0.38),
+    (120, 5 / 6, 2 / 6, 0.66, 0.35),
+    (180, 6 / 6, 3 / 6, 0.63, 0.36),
 ]
 ARRIVE = [(30, "#F2542D"), (60, "#F2A65A"), (120, "#E8D36A"), (180, "#7FB6D9")]   # minutes, color
 OBS_FOOT = "#D9E2E8"
