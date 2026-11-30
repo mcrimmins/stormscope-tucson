@@ -439,7 +439,7 @@ function drawGallery() {
   const hist = (inp.model_history_min || []).filter(m => m < 0).map(m => `${-m} min`);
   $('galleryNote').textContent = `Observations at the forecast start (${inp.valid_mst[inp.valid_mst.length - 1]} MST): ${inp.channels.length} ${sat} ABI channels, plus radar and lightning.` +
     (hist.length ? ` The model also gets frames from ${hist.join(' and ')} before the start, so it can see what is growing and moving.` : '') +
-    ' Brighter = colder (higher cloud tops) for infrared and water-vapor channels.';
+    ' In the infrared and water-vapor channels brighter means colder (higher cloud tops); the visible channels show reflected sunlight and go dark at night. The model also gets terrain height, latitude and longitude, and the sun angle.';
   const tile = (src, title, sub) => `<figure class="tile"><img loading="lazy" src="${src}" alt="${title}: ${sub}"><figcaption><b>${title}</b><span>${sub}</span></figcaption></figure>`;
   $('gallery').innerHTML = inp.channels.map(c => tile(c.src, c.band ? `Band ${c.band}` : c.id, c.label)).join('') +
     tile(inp.radar[inp.radar.length - 1], 'Radar + lightning', 'MRMS reflectivity, GLM flashes in yellow');
